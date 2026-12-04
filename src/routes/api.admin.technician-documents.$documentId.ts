@@ -1,12 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { deliverTechnicianDocument } from "#/server/features/technician/documentDelivery";
 
 export const Route = createFileRoute(
 	"/api/admin/technician-documents/$documentId",
 )({
 	server: {
 		handlers: {
-			GET: ({ params }) => deliverTechnicianDocument(params.documentId),
+			GET: async ({ params }) => {
+				const { deliverTechnicianDocument } = await import(
+					"#/server/features/technician/documentDelivery"
+				);
+				return deliverTechnicianDocument(params.documentId);
+			},
 		},
 	},
 });

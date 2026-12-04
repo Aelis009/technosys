@@ -20,7 +20,7 @@ export function PublicLayout({
 	isLoggingOut = false,
 	children,
 }: PublicLayoutProps) {
-	const { auth, registrationReady } = rootRoute.useRouteContext();
+	const { auth } = rootRoute.useRouteContext();
 	const logout = useLogout();
 	const layoutUser: LayoutUser | null =
 		user !== undefined
@@ -50,7 +50,7 @@ export function PublicLayout({
 			<main id="main-content" tabIndex={-1} className="flex-1 outline-none">
 				{children}
 			</main>
-			<PublicFooter registrationReady={registrationReady} />
+			<PublicFooter />
 		</div>
 	);
 }

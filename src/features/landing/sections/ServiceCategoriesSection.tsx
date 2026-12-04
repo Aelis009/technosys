@@ -1,14 +1,10 @@
 import { Await, useRouter } from "@tanstack/react-router";
 import { Suspense, useTransition } from "react";
-import {
-	Button,
-	Card,
-	CardDescription,
-	CardTitle,
-	EmptyState,
-	LoadingSpinner,
-	SectionHeading,
-} from "#/components/ui";
+import { Button } from "#/components/ui/Button";
+import { Card, CardDescription, CardTitle } from "#/components/ui/Card";
+import { EmptyState } from "#/components/ui/EmptyState";
+import { LoadingSpinner } from "#/components/ui/LoadingSpinner";
+import { SectionHeading } from "#/components/ui/SectionHeading";
 import type { PublicServiceCategoriesResult } from "#/server/features/service-categories/public";
 
 export function ServiceCategoriesSection({

@@ -133,7 +133,7 @@ test("shared staff login, route guards, rate limit and logout", async (t) => {
 			assert.equal(login.result?.canAccessDashboard, index === 1);
 		const adminPage = await page("/admin/dashboard", login.cookie);
 		assert.equal(
-			(await adminPage.text()).includes("Dashboard features coming soon."),
+			(await adminPage.text()).includes("Technician applications at a glance."),
 			index === 0 || index === 4,
 		);
 		const techPage = await page("/technician/dashboard", login.cookie);
@@ -156,16 +156,29 @@ test("shared staff login, route guards, rate limit and logout", async (t) => {
 				assert.equal(profile.headers.get("location"), "/technician/status");
 			}
 		}
+		let cookie = login.cookie;
+		if (index === 0) {
+			const rotated = await call(staff.loginStaff, { email, password }, cookie);
+			assert.ifError(rotated.error);
+			assert.ok(rotated.cookie);
+			assert.notEqual(rotated.cookie, cookie);
+			assert.equal((await page("/admin/dashboard", cookie)).status, 307);
+			assert.equal(
+				(await page("/admin/dashboard", rotated.cookie)).status,
+				200,
+			);
+			cookie = rotated.cookie;
+		}
 		const crossOrigin = await call(
 			admin.logoutCurrentUser,
 			{},
-			login.cookie,
+			cookie,
 			"http://evil.test",
 		);
 		assert.ok(crossOrigin.error);
-		const logout = await call(admin.logoutCurrentUser, {}, login.cookie);
+		const logout = await call(admin.logoutCurrentUser, {}, cookie);
 		assert.ifError(logout.error);
-		assert.equal((await page("/admin/dashboard", login.cookie)).status, 307);
+		assert.equal((await page("/admin/dashboard", cookie)).status, 307);
 	}
 	for (let i = 0; i < 6; i++) {
 		const attempt = await call(staff.loginStaff, {

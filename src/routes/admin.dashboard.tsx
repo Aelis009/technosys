@@ -1,12 +1,12 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
-import { getEntryState } from "#/server/auth/entry";
+import { getRouteEntry } from "#/server/auth/state";
 import { getTechnicianCounts } from "#/server/features/admin/technicians";
 
 export const Route = createFileRoute("/admin/dashboard")({
-	beforeLoad: async () => {
-		const entry = await getEntryState();
+	beforeLoad: ({ context }) => {
+		const entry = getRouteEntry(context.auth);
 		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
 		return { entry };
 	},

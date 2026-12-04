@@ -18,16 +18,19 @@ export const getPublicServiceCategories = createServerFn({
 	try {
 		const { db } = await import("../../../db/index.ts");
 		const { serviceCategories } = await import("../../../db/schema.ts");
-		const categories = await db
-			.select({
-				id: serviceCategories.id,
-				name: serviceCategories.name,
-				description: serviceCategories.description,
-				imageUrl: serviceCategories.imageUrl,
-			})
-			.from(serviceCategories)
-			.where(eq(serviceCategories.isActive, true))
-			.orderBy(asc(serviceCategories.name), asc(serviceCategories.id));
+		const { measure } = await import("../../performance.server.ts");
+		const categories = await measure("catalog.query", () =>
+			db
+				.select({
+					id: serviceCategories.id,
+					name: serviceCategories.name,
+					description: serviceCategories.description,
+					imageUrl: serviceCategories.imageUrl,
+				})
+				.from(serviceCategories)
+				.where(eq(serviceCategories.isActive, true))
+				.orderBy(asc(serviceCategories.name), asc(serviceCategories.id)),
+		);
 		return { ok: true, categories };
 	} catch {
 		console.error("Unable to load public service categories.");

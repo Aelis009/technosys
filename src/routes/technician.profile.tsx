@@ -2,11 +2,12 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { UserAvatar } from "#/components/ui/UserAvatar";
-import { getEntryState } from "#/server/auth/entry";
+import { getRouteEntry } from "#/server/auth/state";
+import { getOwnTechnicianCategories } from "#/server/features/technician/profile";
 
 export const Route = createFileRoute("/technician/profile")({
-	beforeLoad: async () => {
-		const entry = await getEntryState();
+	beforeLoad: ({ context }) => {
+		const entry = getRouteEntry(context.auth);
 		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
 		if (
 			entry.status === "authenticated" &&
@@ -16,12 +17,20 @@ export const Route = createFileRoute("/technician/profile")({
 			throw redirect({ to: "/technician/status" });
 		return { entry };
 	},
+	loader: ({ context: { entry } }) =>
+		entry.status === "authenticated" &&
+		entry.user.roles.includes("technician") &&
+		entry.eligible
+			? getOwnTechnicianCategories().catch(() => null)
+			: null,
 	component: TechnicianProfile,
 });
 
 function TechnicianProfile() {
 	const { entry } = Route.useRouteContext();
+	const categories = Route.useLoaderData();
 	if (
+		!categories ||
 		entry.status !== "authenticated" ||
 		!entry.user.roles.includes("technician") ||
 		!entry.eligible
@@ -29,7 +38,10 @@ function TechnicianProfile() {
 		return (
 			<PublicLayout>
 				<p role="alert">
-					{entry.status === "unavailable"
+					{entry.status === "unavailable" ||
+					(entry.status === "authenticated" &&
+						entry.user.roles.includes("technician") &&
+						entry.eligible)
 						? "Session unavailable. Please try again later."
 						: "You do not have permission to view this page."}
 				</p>
@@ -57,7 +69,7 @@ function TechnicianProfile() {
 					<div>
 						<dt className="text-sm text-slate-600">Service category</dt>
 						<dd className="font-medium">
-							{entry.categories.join(", ") || "Not available"}
+							{categories.join(", ") || "Not available"}
 						</dd>
 					</div>
 					<div>

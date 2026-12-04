@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { technicianProfiles } from "../../db/schema.ts";
 import type { AuthenticatedUser } from "./session.ts";
 
@@ -7,6 +7,10 @@ type SessionTechnicianStatus = Pick<
 	typeof technicianProfiles.$inferSelect,
 	"verificationStatus" | "activeStatus" | "verificationReason"
 >;
+type TechnicianEntryProfile = SessionTechnicianStatus & {
+	id: string;
+	hasPhoto: boolean;
+};
 
 export type AuthState =
 	| { status: "guest" }
@@ -15,9 +19,19 @@ export type AuthState =
 			status: "authenticated";
 			user: Pick<AuthenticatedUser, "id" | "name" | "roles">;
 			needsCustomerProfile: boolean;
-			technicianStatus: SessionTechnicianStatus | null;
+			technicianStatus: TechnicianEntryProfile | null;
 			canAccessTechnicianDashboard: boolean;
 	  };
+
+export function getRouteEntry(auth: AuthState) {
+	if (auth.status !== "authenticated") return auth;
+	return {
+		status: auth.status,
+		user: { ...auth.user, name: auth.user.name ?? "Account" },
+		profile: auth.technicianStatus,
+		eligible: auth.canAccessTechnicianDashboard,
+	};
+}
 
 export const getAuthState = createServerFn({ method: "GET" }).handler(
 	async (): Promise<AuthState> => {
@@ -25,14 +39,15 @@ export const getAuthState = createServerFn({ method: "GET" }).handler(
 		setResponseHeader("Cache-Control", "private, no-store");
 		try {
 			const { getCurrentUser } = await import("./session.ts");
-			const currentUser = await getCurrentUser();
+			const { measure } = await import("../performance.server.ts");
+			const currentUser = await measure("auth.current-user", getCurrentUser);
 			if (!currentUser) return { status: "guest" };
 
 			const { id, name, roles } = currentUser;
 			const isTechnician = roles.includes("technician");
 			const isCustomerOnly =
 				roles.includes("customer") && !roles.includes("admin") && !isTechnician;
-			let technicianStatus: SessionTechnicianStatus | null = null;
+			let technicianStatus: TechnicianEntryProfile | null = null;
 			let canAccessTechnicianDashboard = false;
 			if (isTechnician) {
 				const { db } = await import("../../db/index.ts");
@@ -40,15 +55,19 @@ export const getAuthState = createServerFn({ method: "GET" }).handler(
 				const { canAccessTechnicianDashboard: isEligible } = await import(
 					"./guards.ts"
 				);
-				const [profile] = await db
-					.select({
-						verificationStatus: technicianProfiles.verificationStatus,
-						activeStatus: technicianProfiles.activeStatus,
-						verificationReason: technicianProfiles.verificationReason,
-					})
-					.from(technicianProfiles)
-					.where(eq(technicianProfiles.userId, id))
-					.limit(1);
+				const [profile] = await measure("auth.technician-profile", () =>
+					db
+						.select({
+							id: technicianProfiles.id,
+							hasPhoto: sql<boolean>`${technicianProfiles.profileImagePublicId} is not null`,
+							verificationStatus: technicianProfiles.verificationStatus,
+							activeStatus: technicianProfiles.activeStatus,
+							verificationReason: technicianProfiles.verificationReason,
+						})
+						.from(technicianProfiles)
+						.where(eq(technicianProfiles.userId, id))
+						.limit(1),
+				);
 				technicianStatus = profile ?? null;
 				canAccessTechnicianDashboard = !!profile && isEligible(profile);
 			}

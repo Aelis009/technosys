@@ -6,7 +6,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "../../db/index.ts";
 import { loginAttempts } from "../../db/schema.ts";
 import { AuthenticationError } from "./session.ts";
@@ -91,12 +91,15 @@ export async function clearLoginAttempts(identifier: string): Promise<void> {
 	const key = identifierKey(identifier);
 	const now = new Date();
 	const legacy = normalizeIdentifier(identifier);
-	if (legacy !== key) {
-		await db.delete(loginAttempts).where(eq(loginAttempts.identifier, legacy));
-	}
-
-	await db
-		.update(loginAttempts)
-		.set({ attempts: 0, blockedUntil: null, updatedAt: now })
-		.where(eq(loginAttempts.identifier, key));
+	// The statements touch disjoint keys and commit together.
+	await db.execute(sql`
+		with removed_legacy as (
+			delete from ${loginAttempts} where ${loginAttempts.identifier} = ${legacy}
+			and ${loginAttempts.identifier} <> ${key}
+		)
+		update ${loginAttempts}
+		set "attempts" = 0, "blocked_until" = null,
+			"updated_at" = ${now.toISOString()}::timestamptz
+		where ${loginAttempts.identifier} = ${key}
+	`);
 }

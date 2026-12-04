@@ -1,4 +1,5 @@
-import { Card, SectionHeading } from "#/components/ui";
+import { Card } from "#/components/ui/Card";
+import { SectionHeading } from "#/components/ui/SectionHeading";
 
 export function TestimonialsSection() {
 	return (

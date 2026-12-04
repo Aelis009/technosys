@@ -1,10 +1,8 @@
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { Card, SectionHeading } from "#/components/ui";
-
-const rootRoute = getRouteApi("__root__");
+import { Link } from "@tanstack/react-router";
+import { Card } from "#/components/ui/Card";
+import { SectionHeading } from "#/components/ui/SectionHeading";
 
 export function TechnicianBenefitsSection() {
-	const { registrationReady } = rootRoute.useRouteContext();
 	return (
 		<section
 			id="technicians"
@@ -22,11 +20,9 @@ export function TechnicianBenefitsSection() {
 					network.
 				</p>
 				<p className="mt-auto rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700">
-					{registrationReady ? (
-						<Link to="/technician/register">Technician registration</Link>
-					) : (
-						"Technician registration · Coming soon"
-					)}
+					<Link to="/technician/register" preload={false}>
+						Technician registration
+					</Link>
 				</p>
 			</Card>
 		</section>

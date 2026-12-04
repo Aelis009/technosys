@@ -1,4 +1,6 @@
-import { buttonVariants, Card, SectionHeading } from "#/components/ui";
+import { buttonVariants } from "#/components/ui/Button";
+import { Card } from "#/components/ui/Card";
+import { SectionHeading } from "#/components/ui/SectionHeading";
 
 export function CustomerBenefitsSection() {
 	return (

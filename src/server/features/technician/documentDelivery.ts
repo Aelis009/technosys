@@ -9,6 +9,7 @@ import {
 	requireRole,
 } from "../../auth/session.ts";
 import { getCloudinaryConfig } from "../../cloudinary.ts";
+import { measure } from "../../performance.server.ts";
 
 type DocumentMetadata = { publicId: string | null; url: string };
 type DeliveryDependencies = {
@@ -160,16 +161,20 @@ export async function deliverTechnicianDocument(
 		"Content-Disposition": "inline",
 	};
 	try {
-		await dependencies.authorize();
+		await measure("private-image.authorize", dependencies.authorize);
 		if (
 			!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
 				id,
 			)
 		)
 			return new Response(null, { status: 404, headers });
-		const metadata = await dependencies.find(id);
+		const metadata = await measure("private-image.metadata", () =>
+			dependencies.find(id),
+		);
 		if (!metadata) return new Response(null, { status: 404, headers });
-		const document = await dependencies.fetchDocument(metadata);
+		const document = await measure("private-image.fetch-and-buffer", () =>
+			dependencies.fetchDocument(metadata),
+		);
 		return new Response(document.bytes, {
 			headers: { ...headers, "Content-Type": document.mime },
 		});

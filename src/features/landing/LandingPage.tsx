@@ -1,4 +1,4 @@
-import { PublicLayout } from "#/components/layout";
+import { PublicLayout } from "#/components/layout/PublicLayout";
 import type { PublicServiceCategoriesResult } from "#/server/features/service-categories/public";
 import { AboutSection } from "./sections/AboutSection";
 import { CallToActionSection } from "./sections/CallToActionSection";

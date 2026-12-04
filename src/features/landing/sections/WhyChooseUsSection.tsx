@@ -1,9 +1,5 @@
-import {
-	Card,
-	CardDescription,
-	CardTitle,
-	SectionHeading,
-} from "#/components/ui";
+import { Card, CardDescription, CardTitle } from "#/components/ui/Card";
+import { SectionHeading } from "#/components/ui/SectionHeading";
 
 const reasons = [
 	[

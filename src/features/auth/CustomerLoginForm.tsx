@@ -2,7 +2,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { type FormEvent, useState } from "react";
 import { Button, FormField, TextInput } from "#/components/ui";
-import { getAuthState } from "#/server/auth/state";
+import type { AuthState } from "#/server/auth/state";
 import {
 	requestCustomerLoginOtp,
 	verifyCustomerLoginOtp,
@@ -50,8 +50,10 @@ export function CustomerLoginForm() {
 			await verify({ data: { mobile, otp } });
 			setDevOtp(undefined);
 			await router.invalidate();
-			const auth = await getAuthState();
-			if (auth.status !== "authenticated") {
+			const auth: AuthState | undefined = router.state.matches.find(
+				(match) => match.routeId === "__root__",
+			)?.context.auth;
+			if (auth?.status !== "authenticated") {
 				setError("Your session could not be loaded. Please try again.");
 				return;
 			}

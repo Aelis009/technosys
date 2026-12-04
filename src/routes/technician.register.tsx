@@ -3,14 +3,21 @@ import { PublicLayout } from "#/components/layout/PublicLayout";
 import { AuthPageCard } from "#/features/auth/AuthPageCard";
 import { TechnicianRegistrationForm } from "#/features/auth/TechnicianRegistrationForm";
 import { getPublicServiceCategories } from "#/server/features/service-categories/public";
+import { getTechnicianRegistrationAvailability } from "#/server/features/technician/availability";
 
 export const Route = createFileRoute("/technician/register")({
-	loader: async ({ context }) => ({
-		ready: context.registrationReady,
-		catalog: context.registrationReady
-			? await getPublicServiceCategories()
-			: { ok: false as const },
-	}),
+	loader: async () => {
+		const { available: ready } =
+			await getTechnicianRegistrationAvailability().catch(() => ({
+				available: false,
+			}));
+		return {
+			ready,
+			catalog: ready
+				? await getPublicServiceCategories()
+				: { ok: false as const },
+		};
+	},
 	component: RegistrationPage,
 });
 

@@ -7,6 +7,7 @@ import {
 	userRoles,
 	users,
 } from "../../db/schema.ts";
+import { measure } from "../performance.server.ts";
 import { canAccessTechnicianDashboard } from "./guards.ts";
 import {
 	checkLoginBlock,
@@ -25,23 +26,28 @@ export async function loginWithPassword(
 	{ email, password }: z.infer<typeof loginSchema>,
 	policy: "admin" | "technician" | "either",
 ) {
-	await checkLoginBlock(email);
+	await measure("staff.login-block", () => checkLoginBlock(email));
 	const fail = async (): Promise<never> => {
 		await recordFailedAttempt(email);
 		throw new AuthenticationError("Invalid email or password.");
 	};
-	const [user] = await db
-		.select({
-			id: users.id,
-			passwordHash: users.passwordHash,
-			isActive: users.isActive,
-		})
-		.from(users)
-		.where(eq(users.email, email))
-		.limit(1);
+	const [user] = await measure("staff.account", () =>
+		db
+			.select({
+				id: users.id,
+				passwordHash: users.passwordHash,
+				isActive: users.isActive,
+			})
+			.from(users)
+			.where(eq(users.email, email))
+			.limit(1),
+	);
+	const passwordHash = user?.passwordHash;
 	if (
-		!user?.passwordHash ||
-		!(await verifyPassword(password, user.passwordHash))
+		!passwordHash ||
+		!(await measure("staff.scrypt", () =>
+			verifyPassword(password, passwordHash),
+		))
 	)
 		return fail();
 	if (!user.isActive)
@@ -50,11 +56,13 @@ export async function loginWithPassword(
 				? "Invalid email or password."
 				: "This account has been deactivated.",
 		);
-	const assigned = await db
-		.select({ name: roles.name })
-		.from(userRoles)
-		.innerJoin(roles, eq(roles.id, userRoles.roleId))
-		.where(eq(userRoles.userId, user.id));
+	const assigned = await measure("staff.roles", () =>
+		db
+			.select({ name: roles.name })
+			.from(userRoles)
+			.innerJoin(roles, eq(roles.id, userRoles.roleId))
+			.where(eq(userRoles.userId, user.id)),
+	);
 	const hasAdmin = assigned.some((role) => role.name === "admin");
 	const hasTechnician = assigned.some((role) => role.name === "technician");
 	// A mixed-role account goes to admin on the shared screen; explicit endpoints
@@ -66,27 +74,29 @@ export async function loginWithPassword(
 	)
 		return fail();
 	if (policy === "admin" || (policy === "either" && hasAdmin)) {
-		await clearLoginAttempts(email);
-		await createSession(user.id);
+		await measure("staff.clear-attempts", () => clearLoginAttempts(email));
+		await measure("staff.create-session", () => createSession(user.id));
 		return { role: "admin" as const };
 	}
-	const [profile] = await db
-		.select({
-			verificationStatus: technicianProfiles.verificationStatus,
-			activeStatus: technicianProfiles.activeStatus,
-			verificationReason: technicianProfiles.verificationReason,
-		})
-		.from(technicianProfiles)
-		.where(eq(technicianProfiles.userId, user.id))
-		.limit(1);
+	const [profile] = await measure("staff.technician-profile", () =>
+		db
+			.select({
+				verificationStatus: technicianProfiles.verificationStatus,
+				activeStatus: technicianProfiles.activeStatus,
+				verificationReason: technicianProfiles.verificationReason,
+			})
+			.from(technicianProfiles)
+			.where(eq(technicianProfiles.userId, user.id))
+			.limit(1),
+	);
 	if (!profile)
 		throw new AuthenticationError(
 			policy === "either"
 				? "Invalid email or password."
 				: "Technician profile not found. Please contact support.",
 		);
-	await clearLoginAttempts(email);
-	await createSession(user.id);
+	await measure("staff.clear-attempts", () => clearLoginAttempts(email));
+	await measure("staff.create-session", () => createSession(user.id));
 	return {
 		role: "technician" as const,
 		technicianStatus: profile,

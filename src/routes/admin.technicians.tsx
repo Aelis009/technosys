@@ -2,7 +2,7 @@ import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Pagination } from "#/components/ui/Pagination";
-import { getEntryState } from "#/server/auth/entry";
+import { getRouteEntry } from "#/server/auth/state";
 import {
 	getTechnicianRequests,
 	listSchema,
@@ -10,8 +10,8 @@ import {
 
 export const Route = createFileRoute("/admin/technicians")({
 	validateSearch: (search) => listSchema.parse(search),
-	beforeLoad: async () => {
-		const entry = await getEntryState();
+	beforeLoad: ({ context }) => {
+		const entry = getRouteEntry(context.auth);
 		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
 		return { entry };
 	},
@@ -49,7 +49,7 @@ function TechnicianRequests() {
 		category: search.category,
 		page: String(data.page),
 	}).toString();
-	
+
 	return (
 		<AdminLayout user={entry.user} pageTitle="Technician requests">
 			<p className="mb-5 text-slate-600">

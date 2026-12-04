@@ -4,11 +4,12 @@ import {
 	getCookie,
 	setCookie,
 } from "@tanstack/react-start/server";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 
 import { db } from "../../db/index.ts";
 import { roles, sessions, userRoles, users } from "../../db/schema.ts";
 import { getServerEnv } from "../env.ts";
+import { measure } from "../performance.server.ts";
 import { assertSameOrigin } from "./csrf.ts";
 
 const sessionCookieName = "technosys_session";
@@ -68,18 +69,22 @@ export async function createSession(userId: string): Promise<void> {
 	const now = new Date();
 	const expiresAt = new Date(now.getTime() + sessionLifetimeSeconds * 1000);
 
-	await db.transaction(async (transaction) => {
-		const [user] = await transaction
-			.select({ isActive: users.isActive })
-			.from(users)
-			.where(eq(users.id, userId))
-			.limit(1);
-
-		if (!user?.isActive) {
+	const insert = async (connection: Pick<typeof db, "execute">) => {
+		const result = await connection.execute(sql`
+			insert into ${sessions} ("user_id", "token_hash", "expires_at")
+			select ${users.id}, ${tokenHash}, ${expiresAt.toISOString()}::timestamptz
+			from ${users}
+			where ${users.id} = ${userId} and ${users.isActive}
+			returning 1
+		`);
+		if (!result.rows.length) {
 			throw new AuthenticationError("This account is not active.");
 		}
+	};
 
-		if (previousToken && /^[A-Za-z0-9_-]{43}$/.test(previousToken)) {
+	if (previousToken && /^[A-Za-z0-9_-]{43}$/.test(previousToken)) {
+		await db.transaction(async (transaction) => {
+			await insert(transaction);
 			await transaction
 				.update(sessions)
 				.set({ revokedAt: now })
@@ -89,14 +94,10 @@ export async function createSession(userId: string): Promise<void> {
 						isNull(sessions.revokedAt),
 					),
 				);
-		}
-
-		await transaction.insert(sessions).values({
-			userId,
-			tokenHash,
-			expiresAt,
 		});
-	});
+	} else {
+		await insert(db);
+	}
 
 	setCookie(sessionCookieName, token, {
 		...getSessionCookieOptions(),
@@ -114,56 +115,51 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
 	}
 
 	const now = new Date();
-	const [session] = await db
-		.select({ id: sessions.id, userId: sessions.userId })
-		.from(sessions)
-		.where(
-			and(
-				eq(sessions.tokenHash, hashSessionToken(token)),
-				isNull(sessions.revokedAt),
-				gt(sessions.expiresAt, now),
+	const rows = await measure("session.lookup", () =>
+		db
+			.select({
+				sessionId: sessions.id,
+				id: users.id,
+				name: users.name,
+				email: users.email,
+				mobile: users.mobile,
+				isActive: users.isActive,
+				role: roles.name,
+			})
+			.from(sessions)
+			.innerJoin(users, eq(users.id, sessions.userId))
+			.leftJoin(userRoles, eq(userRoles.userId, users.id))
+			.leftJoin(roles, eq(roles.id, userRoles.roleId))
+			.where(
+				and(
+					eq(sessions.tokenHash, hashSessionToken(token)),
+					isNull(sessions.revokedAt),
+					gt(sessions.expiresAt, now),
+				),
 			),
-		)
-		.limit(1);
+	);
+	const [user] = rows;
 
-	if (!session) {
+	if (!user) {
 		clearSessionCookie();
 		return null;
 	}
 
-	const [user] = await db
-		.select({
-			id: users.id,
-			name: users.name,
-			email: users.email,
-			mobile: users.mobile,
-			isActive: users.isActive,
-		})
-		.from(users)
-		.where(eq(users.id, session.userId))
-		.limit(1);
-
-	if (!user?.isActive) {
+	if (!user.isActive) {
 		await db
 			.update(sessions)
 			.set({ revokedAt: now })
-			.where(and(eq(sessions.id, session.id), isNull(sessions.revokedAt)));
+			.where(and(eq(sessions.id, user.sessionId), isNull(sessions.revokedAt)));
 		clearSessionCookie();
 		return null;
 	}
-
-	const roleRows = await db
-		.select({ name: roles.name })
-		.from(userRoles)
-		.innerJoin(roles, eq(roles.id, userRoles.roleId))
-		.where(eq(userRoles.userId, user.id));
 
 	return {
 		id: user.id,
 		name: user.name,
 		email: user.email,
 		mobile: user.mobile,
-		roles: roleRows.map((role) => role.name),
+		roles: rows.flatMap(({ role }) => (role === null ? [] : [role])),
 	};
 }
 

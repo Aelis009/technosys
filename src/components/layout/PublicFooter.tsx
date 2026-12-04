@@ -1,11 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { BrandLogo } from "../ui/BrandLogo";
 
-export function PublicFooter({
-	registrationReady = false,
-}: {
-	registrationReady?: boolean;
-}) {
+export function PublicFooter() {
 	const currentYear = new Date().getFullYear();
 
 	return (
@@ -84,16 +80,13 @@ export function PublicFooter({
 								</Link>
 							</li>
 							<li>
-								{registrationReady ? (
-									<Link
-										to="/technician/register"
-										className="transition-colors hover:text-white"
-									>
-										Technician registration
-									</Link>
-								) : (
-									"Technician registration · Coming soon"
-								)}
+								<Link
+									to="/technician/register"
+									preload={false}
+									className="transition-colors hover:text-white"
+								>
+									Technician registration
+								</Link>
 							</li>
 						</ul>
 					</div>
