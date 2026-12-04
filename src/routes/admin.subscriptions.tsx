@@ -1,4 +1,13 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import {
+	CircleCheckBig,
+	CirclePause,
+	Coins,
+	Package,
+	Plus,
+	Search,
+	Sparkles,
+} from "lucide-react";
 import { type FormEvent, useCallback, useState } from "react";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
@@ -56,47 +65,13 @@ type Draft = {
 };
 const blank: Draft = { name: "", description: "", price: "", coins: "" };
 
-const iconPaths = {
-	package: "M12 3 3 8v8l9 5 9-5V8l-9-5ZM3 8l9 5 9-5M12 13v8M7.5 5.5l9 5",
-	checkCircle: "M9 12l2 2 4-4M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
-	pauseCircle: "M10 9v6m4-6v6M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
-	plus: "M12 5v14M5 12h14",
-	coins:
-		"M12 9c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3Zm8-3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3V6m16 6c0 1.7-3.6 3-8 3s-8-1.3-8-3",
-	spark: "M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2L12 2Z",
-	search: "M21 21l-4.3-4.3M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z",
-};
-
-function Icon({
-	name,
-	className = "size-5",
-}: {
-	name: keyof typeof iconPaths;
-	className?: string;
-}) {
-	return (
-		<svg
-			aria-hidden="true"
-			className={className}
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="1.7"
-			strokeLinecap="round"
-			strokeLinejoin="round"
-		>
-			<path d={iconPaths[name]} />
-		</svg>
-	);
-}
-
 const templates = [
 	{
 		name: "Classic",
 		detail: "Starter top-up",
 		price: "199.00",
 		coins: "15",
-		icon: "coins",
+		icon: Coins,
 		tone: "bg-blue-50 text-blue-600",
 	},
 	{
@@ -104,7 +79,7 @@ const templates = [
 		detail: "Mid-tier top-up",
 		price: "1099.00",
 		coins: "60",
-		icon: "spark",
+		icon: Sparkles,
 		tone: "bg-violet-50 text-violet-600",
 	},
 	{
@@ -112,7 +87,7 @@ const templates = [
 		detail: "High-volume top-up",
 		price: "2599.00",
 		coins: "150",
-		icon: "package",
+		icon: Package,
 		tone: "bg-orange-50 text-orange-600",
 	},
 ] as const;
@@ -258,23 +233,23 @@ function AdminSubscriptions() {
 									{
 										label: "Total Packages",
 										value: list.total,
-										icon: "package",
+										icon: Package,
 										tone: "bg-blue-50 text-blue-600",
 									},
 									{
 										label: "Active Packages",
 										value: list.active,
-										icon: "checkCircle",
+										icon: CircleCheckBig,
 										tone: "bg-emerald-50 text-emerald-600",
 									},
 									{
 										label: "Inactive Packages",
 										value: list.total - list.active,
-										icon: "pauseCircle",
+										icon: CirclePause,
 										tone: "bg-rose-50 text-rose-600",
 									},
 								] as const
-							).map(({ label, value, icon, tone }) => (
+							).map(({ label, value, icon: StatIcon, tone }) => (
 								<div
 									key={label}
 									className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5"
@@ -290,7 +265,7 @@ function AdminSubscriptions() {
 									<span
 										className={`${tone} grid size-10 shrink-0 place-items-center rounded-xl sm:size-12`}
 									>
-										<Icon name={icon} className="size-5 sm:size-6" />
+										<StatIcon aria-hidden="true" className="size-5 sm:size-6" />
 									</span>
 								</div>
 							))}
@@ -304,30 +279,32 @@ function AdminSubscriptions() {
 								Quick Create Template
 							</h2>
 							<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-								{templates.map(({ name, price, coins, icon, tone }) => (
-									<button
-										type="button"
-										key={name}
-										className="group flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-white/60 p-3 text-left transition-colors hover:border-brand-400 hover:bg-brand-50/40 focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
-										disabled={!!busy}
-										onClick={() => open({ ...blank, name, price, coins })}
-									>
-										<span
-											className={`${tone} grid size-10 shrink-0 place-items-center rounded-lg`}
+								{templates.map(
+									({ name, price, coins, icon: TemplateIcon, tone }) => (
+										<button
+											type="button"
+											key={name}
+											className="group flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-white/60 p-3 text-left transition-colors hover:border-brand-400 hover:bg-brand-50/40 focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+											disabled={!!busy}
+											onClick={() => open({ ...blank, name, price, coins })}
 										>
-											<Icon name={icon} className="size-5" />
-										</span>
-										<span className="min-w-0 flex-1">
-											<span className="block truncate text-sm font-semibold text-slate-900">
-												{name}
+											<span
+												className={`${tone} grid size-10 shrink-0 place-items-center rounded-lg`}
+											>
+												<TemplateIcon aria-hidden="true" className="size-5" />
 											</span>
-											<span className="mt-0.5 block text-xs tabular-nums text-slate-500">
-												{formatPrice(Number(price) * 100)} · {coins} coins
+											<span className="min-w-0 flex-1">
+												<span className="block truncate text-sm font-semibold text-slate-900">
+													{name}
+												</span>
+												<span className="mt-0.5 block text-xs tabular-nums text-slate-500">
+													{formatPrice(Number(price) * 100)} · {coins} coins
+												</span>
 											</span>
-										</span>
-										<span className="sr-only">Use this template</span>
-									</button>
-								))}
+											<span className="sr-only">Use this template</span>
+										</button>
+									),
+								)}
 							</div>
 						</section>
 
@@ -340,8 +317,8 @@ function AdminSubscriptions() {
 							}}
 						>
 							<div className="relative min-w-0 flex-1">
-								<Icon
-									name="search"
+								<Search
+									aria-hidden="true"
 									className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
 								/>
 								<TextInput
@@ -368,7 +345,7 @@ function AdminSubscriptions() {
 							</SelectInput>
 							<Button
 								type="button"
-								leftIcon={<Icon name="plus" className="size-4" />}
+								leftIcon={<Plus aria-hidden="true" className="size-4" />}
 								className="sm:w-auto"
 								disabled={!!busy}
 								onClick={() => open(blank)}
@@ -405,7 +382,7 @@ function AdminSubscriptions() {
 												<span
 													className={`${cardTones[index % cardTones.length]} grid size-10 place-items-center rounded-xl`}
 												>
-													<Icon name="coins" className="size-5" />
+													<Coins aria-hidden="true" className="size-5" />
 												</span>
 												<h3 className="mt-3 truncate text-lg font-bold tracking-tight text-slate-900">
 													{pack.name}
@@ -473,9 +450,11 @@ function AdminSubscriptions() {
 						) : (
 							<div className="grid justify-items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-14 text-center shadow-sm">
 								<span className="grid size-12 place-items-center rounded-2xl bg-blue-50 text-blue-600">
-									<Icon
-										name={search.q || search.status ? "search" : "package"}
-									/>
+									{search.q || search.status ? (
+										<Search aria-hidden="true" className="size-6" />
+									) : (
+										<Package aria-hidden="true" className="size-6" />
+									)}
 								</span>
 								<h3 className="font-semibold text-slate-950">
 									{search.q || search.status
