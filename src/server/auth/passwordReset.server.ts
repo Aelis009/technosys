@@ -64,6 +64,7 @@ function staffByEmail(tx: Transaction, email: string) {
 			and(
 				eq(users.email, email),
 				eq(users.isActive, true),
+				inArray(users.accountType, ["admin", "technician"]),
 				isNotNull(users.passwordHash),
 				exists(
 					tx
@@ -73,7 +74,7 @@ function staffByEmail(tx: Transaction, email: string) {
 						.where(
 							and(
 								eq(userRoles.userId, users.id),
-								inArray(roles.name, ["admin", "technician"]),
+								sql`${roles.name} = ${users.accountType}::text`,
 							),
 						),
 				),

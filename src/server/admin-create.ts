@@ -215,7 +215,7 @@ async function createAdministrator(
 
 			const [user] = await transaction
 				.insert(users)
-				.values({ name, email, passwordHash })
+				.values({ name, email, passwordHash, accountType: "admin" })
 				.returning({ id: users.id });
 
 			await transaction.insert(userRoles).values({

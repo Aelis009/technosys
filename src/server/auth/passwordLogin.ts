@@ -9,6 +9,7 @@ import {
 } from "../../db/schema.ts";
 import { measure } from "../performance.server.ts";
 import { canAccessTechnicianDashboard } from "./guards.ts";
+import { effectiveRoles } from "./accountType.ts";
 import {
 	checkLoginBlock,
 	clearLoginAttempts,
@@ -37,6 +38,7 @@ export async function loginWithPassword(
 				id: users.id,
 				passwordHash: users.passwordHash,
 				isActive: users.isActive,
+				accountType: users.accountType,
 			})
 			.from(users)
 			.where(eq(users.email, email))
@@ -63,10 +65,12 @@ export async function loginWithPassword(
 			.innerJoin(roles, eq(roles.id, userRoles.roleId))
 			.where(eq(userRoles.userId, user.id)),
 	);
-	const hasAdmin = assigned.some((role) => role.name === "admin");
-	const hasTechnician = assigned.some((role) => role.name === "technician");
-	// A mixed-role account goes to admin on the shared screen; explicit endpoints
-	// retain their individual role policies.
+	const effective = effectiveRoles(
+		user.accountType,
+		assigned.map((role) => role.name),
+	);
+	const hasAdmin = effective.includes("admin");
+	const hasTechnician = effective.includes("technician");
 	if (
 		(policy === "admin" && !hasAdmin) ||
 		(policy === "technician" && !hasTechnician) ||

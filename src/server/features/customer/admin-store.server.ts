@@ -48,8 +48,8 @@ export async function listAdminCustomers(
 			// Match the customer portal's role boundary. Addresses are shared by
 			// account types and have no field to distinguish a technician address.
 			const customerOnly = and(
+				eq(users.accountType, "customer"),
 				exists(roleMembership(["customer"])),
-				not(exists(roleMembership(["admin", "technician"]))),
 			);
 			const name = nonblank(users.name);
 			const email = nonblank(users.email);

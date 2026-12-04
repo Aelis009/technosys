@@ -158,7 +158,7 @@ test("uses a read-only snapshot, parameterized search, and SQL paging with a min
 	);
 	assert.equal(statements.at(-1)?.text, "commit");
 	const [summary, filtered, rows] = statements.slice(1, -1);
-	assert.deepEqual(summary.params, ["customer", "admin", "technician"]);
+	assert.deepEqual(summary.params, ["customer", "customer"]);
 	assert.equal(filtered.params.includes(String.raw`%\%\%%`), true);
 	assert.doesNotMatch(filtered.text, /%%/);
 	assert.match(
@@ -215,7 +215,8 @@ test("classifies, searches and pages synthetic customer rows in disposable Postg
 	t.after(() => sandbox.close());
 	await sandbox.exec(`
 		create table users (id text primary key, name varchar(100), email varchar(255),
-			mobile varchar(20), created_at timestamptz not null, is_active boolean default true);
+			mobile varchar(20), created_at timestamptz not null, is_active boolean default true,
+			account_type text not null default 'customer');
 		create table roles (id text primary key, name text not null);
 		create table user_roles (user_id text not null, role_id text not null);
 		create table addresses (id text primary key, user_id text not null, label text not null default 'Home',
@@ -233,6 +234,8 @@ test("classifies, searches and pages synthetic customer rows in disposable Postg
 			('tech', 'Tech', null, '9000000007', '2025-02-01'),
 			('unassigned', 'Unassigned', null, '9000000008', '2025-02-01');
 		update users set is_active = false where id = 'legacy';
+		update users set account_type = 'admin' where id = 'staff';
+		update users set account_type = 'technician' where id = 'tech';
 		insert into user_roles values ('legacy','c'), ('street','c'), ('blank','c'), ('pin','c'),
 			('partial','c'), ('staff','c'), ('staff','a'), ('tech','t');
 		insert into addresses (id, user_id, label, address_line, street, city, state, pincode, is_default) values

@@ -7,7 +7,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { csrfMiddleware } from "../../auth/csrfMiddleware.ts";
 
@@ -66,10 +66,16 @@ export const verifyCustomerLoginOtp = createServerFn({ method: "POST" })
 
 		// Keep customer eligibility, account/role creation and profile repair together.
 		const { userId, isNewUser } = await db.transaction(async (tx) => {
+			// Serialize even when the customer row does not exist yet.
+			await tx.execute(
+				sql`select pg_advisory_xact_lock(hashtextextended(${`customer:${data.mobile}`}, 0))`,
+			);
 			const [existingUser] = await tx
 				.select({ id: users.id, isActive: users.isActive })
 				.from(users)
-				.where(eq(users.mobile, data.mobile))
+				.where(
+					and(eq(users.mobile, data.mobile), eq(users.accountType, "customer")),
+				)
 				.limit(1)
 				.for("update");
 
@@ -87,11 +93,7 @@ export const verifyCustomerLoginOtp = createServerFn({ method: "POST" })
 					.innerJoin(roles, eq(roles.id, userRoles.roleId))
 					.where(eq(userRoles.userId, existingUser.id));
 				const roleNames = assignedRoles.map(({ name }) => name);
-				if (
-					!roleNames.includes("customer") ||
-					roleNames.includes("admin") ||
-					roleNames.includes("technician")
-				) {
+				if (!roleNames.includes("customer")) {
 					throw new Error(
 						"This mobile number is registered under a different account type.",
 					);
@@ -119,6 +121,7 @@ export const verifyCustomerLoginOtp = createServerFn({ method: "POST" })
 					.insert(users)
 					.values({
 						name: null,
+						accountType: "customer",
 						mobile: data.mobile,
 						isMobileVerified: true,
 						isActive: true,

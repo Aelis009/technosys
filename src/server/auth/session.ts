@@ -11,6 +11,7 @@ import { roles, sessions, userRoles, users } from "../../db/schema.ts";
 import { getServerEnv } from "../env.ts";
 import { measure } from "../performance.server.ts";
 import { assertSameOrigin } from "./csrf.ts";
+import { effectiveRoles } from "./accountType.ts";
 
 const sessionCookieName = "technosys_session";
 const sessionLifetimeSeconds = 60 * 60 * 24 * 7;
@@ -129,6 +130,7 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
 				name: users.name,
 				email: users.email,
 				mobile: users.mobile,
+				accountType: users.accountType,
 				isActive: users.isActive,
 				role: roles.name,
 			})
@@ -165,7 +167,10 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
 		name: user.name,
 		email: user.email,
 		mobile: user.mobile,
-		roles: rows.flatMap(({ role }) => (role === null ? [] : [role])),
+		roles: effectiveRoles(
+			user.accountType,
+			rows.map(({ role }) => role),
+		),
 	};
 }
 

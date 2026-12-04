@@ -45,10 +45,17 @@ export const otpContactTypeEnum = pgEnum("otp_contact_type", [
 	"mobile",
 ]);
 
+export const accountTypeEnum = pgEnum("account_type", [
+	"customer",
+	"technician",
+	"admin",
+]);
+
 export const users = pgTable(
 	"users",
 	{
 		id: id(),
+		accountType: accountTypeEnum("account_type").notNull(),
 		name: varchar("name", { length: 100 }),
 		email: varchar("email", { length: 255 }),
 		mobile: varchar("mobile", { length: 20 }),
@@ -63,8 +70,8 @@ export const users = pgTable(
 		uniqueIndex("users_email_unique")
 			.on(table.email)
 			.where(sql`${table.email} IS NOT NULL`),
-		uniqueIndex("users_mobile_unique")
-			.on(table.mobile)
+		uniqueIndex("users_mobile_account_type_unique")
+			.on(table.mobile, table.accountType)
 			.where(sql`${table.mobile} IS NOT NULL`),
 		check(
 			"users_login_identifier_check",

@@ -204,6 +204,7 @@ test("Stage 6 database and request closeout", async (t) => {
 				.insert(users)
 				.values({
 					name: "Stage 6 Fixture",
+					accountType: "technician",
 					email,
 					mobile: techMobile,
 					passwordHash: await hashPassword(password),
@@ -307,7 +308,7 @@ test("Stage 6 database and request closeout", async (t) => {
 	);
 
 	await t.test(
-		"customer OTP creates a nullable-name customer, repairs a missing profile, and rejects non-customer and mixed roles",
+		"customer OTP creates and repairs customer accounts without using staff accounts",
 		async () => {
 			const mobile = await newMobile();
 			const otp = await issue(customer.requestCustomerLoginOtp, mobile);
@@ -377,7 +378,10 @@ test("Stage 6 database and request closeout", async (t) => {
 				const restrictedMobile = await newMobile();
 				const [fixture] = await db
 					.insert(users)
-					.values({ mobile: restrictedMobile })
+					.values({
+						mobile: restrictedMobile,
+						accountType: names.includes("technician") ? "technician" : "admin",
+					})
 					.returning({ id: users.id });
 				for (const name of names) {
 					const roleId = roleIds.get(name);
@@ -392,8 +396,19 @@ test("Stage 6 database and request closeout", async (t) => {
 					mobile: restrictedMobile,
 					otp: restrictedOtp,
 				});
-				assert.match(denied.error?.message ?? "", /different account type/);
-				assert.equal(denied.setCookie, null);
+				assert.ifError(denied.error);
+				assert.ok(denied.setCookie);
+				const matching = await db
+					.select()
+					.from(users)
+					.where(eq(users.mobile, restrictedMobile));
+				assert.equal(matching.length, 2);
+				assert.ok(
+					matching.some(
+						(account) =>
+							account.accountType === "customer" && account.id !== fixture.id,
+					),
+				);
 				assert.equal(
 					(
 						await db

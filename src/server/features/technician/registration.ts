@@ -207,7 +207,12 @@ export async function registerTechnicianWithIdentityDocument(
 		db
 			.select({ id: users.id })
 			.from(users)
-			.where(eq(users.mobile, fields.mobile))
+			.where(
+				and(
+					eq(users.mobile, fields.mobile),
+					eq(users.accountType, "technician"),
+				),
+			)
 			.limit(1),
 		db
 			.select({ id: roles.id })
@@ -304,6 +309,7 @@ export async function registerTechnicianWithIdentityDocument(
 				.insert(users)
 				.values({
 					name: fields.name,
+					accountType: "technician",
 					email: fields.email,
 					mobile: fields.mobile,
 					passwordHash,
@@ -407,6 +413,39 @@ export async function registerTechnicianWithIdentityDocument(
 			error instanceof CloudinaryUploadError
 		)
 			throw error;
+
+		// Drizzle wraps driver errors in `cause`; the unique index is the final
+		// authority when two registrations pass the preliminary checks together.
+		let cause: unknown = error;
+		for (
+			let depth = 0;
+			depth < 4 && cause && typeof cause === "object";
+			depth++
+		) {
+			const pg = cause as {
+				code?: string;
+				constraint?: string;
+				cause?: unknown;
+			};
+			if (
+				pg.code === "23505" &&
+				pg.constraint === "users_mobile_account_type_unique"
+			) {
+				throw new TechnicianRegistrationError(
+					409,
+					"MOBILE_TAKEN",
+					"An account with this mobile number already exists.",
+				);
+			}
+			if (pg.code === "23505" && pg.constraint === "users_email_unique") {
+				throw new TechnicianRegistrationError(
+					409,
+					"EMAIL_TAKEN",
+					"An account with this email address already exists.",
+				);
+			}
+			cause = pg.cause;
+		}
 
 		throw new TechnicianRegistrationError(
 			500,

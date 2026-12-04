@@ -50,6 +50,13 @@
       "when": 1796368664917,
       "tag": "0006_technician_subscription_packages",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796377169097,
+      "tag": "0007_plain_selene",
+      "breakpoints": true
     }
   ]
 }
