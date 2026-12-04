@@ -48,9 +48,13 @@ export function Modal({
 			ref={dialogRef}
 			aria-labelledby={titleId}
 			aria-describedby={description ? descriptionId : undefined}
-			onClose={onClose}
+			onClose={(event) => {
+				if (event.target === dialogRef.current) onClose();
+			}}
 			onKeyDown={(event) => {
 				if (event.key === "Escape") {
+					event.preventDefault();
+					event.stopPropagation();
 					onClose();
 				}
 			}}

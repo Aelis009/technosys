@@ -17,6 +17,7 @@ import type {
 const cloudinaryApiBase = "https://api.cloudinary.com/v1_1";
 const identityDocumentFolder = "technosys/technician-documents";
 const profilePhotoFolder = "technosys/technician-photos";
+const customerPhotoFolder = "technosys/customer-photos";
 const verificationTimeoutMs = 5_000;
 const uploadTimeoutMs = 20_000;
 
@@ -191,6 +192,10 @@ export function uploadIdentityDocument(input: ImageUpload) {
 
 export function uploadTechnicianProfilePhoto(input: ImageUpload) {
 	return uploadAuthenticatedImage(input, profilePhotoFolder);
+}
+
+export function uploadCustomerProfilePhoto(input: ImageUpload) {
+	return uploadAuthenticatedImage(input, customerPhotoFolder);
 }
 
 async function uploadAuthenticatedImage(

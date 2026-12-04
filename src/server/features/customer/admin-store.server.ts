@@ -9,7 +9,6 @@ import {
 	inArray,
 	not,
 	or,
-	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
 import type { db as appDb } from "../../../db/index.ts";
@@ -21,14 +20,14 @@ import {
 	customerSearchPattern,
 	getCustomerPage,
 } from "./admin-model.ts";
+import {
+	customerBookingReady,
+	customerOwnsAddress,
+	nonblank,
+	usableCustomerAddress,
+} from "./readiness.server.ts";
 
 type CustomerDatabase = Omit<typeof appDb, "$client">;
-
-function nonblank(value: SQLWrapper) {
-	return sql<
-		string | null
-	>`nullif(regexp_replace(${value}, '^[[:space:]]+|[[:space:]]+$', '', 'g'), '')`;
-}
 
 export async function listAdminCustomers(
 	search: CustomerSearch,
@@ -58,19 +57,12 @@ export async function listAdminCustomers(
 			const street = nonblank(addresses.street);
 			const city = nonblank(addresses.city);
 			const pin = nonblank(addresses.pincode);
-			const usableAddress = sql<boolean>`((${street} is not null or ${line} is not null)
-				and ${city} is not null and coalesce(${pin} ~ '^[1-9][0-9]{5}$', false))`;
+			const usableAddress = usableCustomerAddress();
 			const addressDisplay = nonblank(sql`concat_ws(', ',
 				coalesce(${line}, nullif(concat_ws(' ', ${nonblank(addresses.houseNumber)}, ${street}), '')),
 				${nonblank(addresses.area)}, ${city}, ${nonblank(addresses.state)}, ${pin})`);
-			const ownedAddress = eq(addresses.userId, users.id);
-			const hasUsableAddress = exists(
-				tx
-					.select({ match: sql`1` })
-					.from(addresses)
-					.where(and(ownedAddress, usableAddress)),
-			);
-			const isComplete = sql<boolean>`(${name} is not null and ${hasUsableAddress})`;
+			const ownedAddress = customerOwnsAddress(users.id);
+			const isComplete = customerBookingReady();
 			const pattern = search.q && customerSearchPattern(search.q);
 			const filter = and(
 				search.status === "complete" ? isComplete : undefined,

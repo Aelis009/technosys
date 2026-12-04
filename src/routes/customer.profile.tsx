@@ -1,7 +1,6 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { PublicLayout } from "#/components/layout/PublicLayout";
-import { AuthPageCard } from "#/features/auth/AuthPageCard";
-import { CustomerProfileForm } from "#/features/auth/CustomerProfileForm";
+import { CustomerAddresses } from "#/features/auth/CustomerAddresses";
 
 export const Route = createFileRoute("/customer/profile")({
 	beforeLoad: ({ context }) => {
@@ -20,16 +19,13 @@ function CustomerProfile() {
 		!auth.user.roles.includes("technician");
 	return (
 		<PublicLayout>
-			<AuthPageCard
-				title="Customer profile"
-				description="Add or update your name."
-			>
+			<div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
 				{auth.status === "unavailable" ? (
 					<p role="alert">
 						We could not check your session. Please try again later.
 					</p>
 				) : customerOnly && auth.status === "authenticated" ? (
-					<CustomerProfileForm initialName={auth.user.name ?? ""} />
+					<CustomerAddresses initialName={auth.user.name ?? ""} />
 				) : (
 					<div>
 						<p role="alert">
@@ -40,7 +36,7 @@ function CustomerProfile() {
 						</Link>
 					</div>
 				)}
-			</AuthPageCard>
+			</div>
 		</PublicLayout>
 	);
 }

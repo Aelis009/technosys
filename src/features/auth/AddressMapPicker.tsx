@@ -14,9 +14,13 @@ const surat: AddressPin = { lat: 21.1702, lon: 72.8311 };
 export function AddressMapPicker({
 	value,
 	onChange,
+	lookupPin,
+	disabled = false,
 }: {
 	value: AddressPin | null;
 	onChange: (pin: AddressPin | null, lookup?: AddressLookup) => void;
+	lookupPin?: (pin: AddressPin) => Promise<AddressLookup>;
+	disabled?: boolean;
 }) {
 	const reverseGeocode = useServerFn(reverseGeocodeTechnicianPin);
 	const [open, setOpen] = useState(false);
@@ -37,7 +41,7 @@ export function AddressMapPicker({
 		if (!open || !draft) return;
 		let current = true;
 		const timer = window.setTimeout(() => {
-			void reverseGeocode({ data: draft })
+			void (lookupPin ? lookupPin(draft) : reverseGeocode({ data: draft }))
 				.catch((): AddressLookup => ({ status: "unavailable" }))
 				.then((result) => {
 					if (current) setPreview({ pin: draft, result });
@@ -47,7 +51,7 @@ export function AddressMapPicker({
 			current = false;
 			window.clearTimeout(timer);
 		};
-	}, [draft, open, reverseGeocode]);
+	}, [draft, open, reverseGeocode, lookupPin]);
 
 	useEffect(() => {
 		if (!open || !container.current) return;
@@ -76,7 +80,9 @@ export function AddressMapPicker({
 						lon: point.lng,
 					});
 				});
-				requestAnimationFrame(() => instance?.invalidateSize());
+				requestAnimationFrame(() => {
+					if (!cancelled && map.current === instance) instance?.invalidateSize();
+				});
 			})
 			.catch(() => {
 				if (!cancelled)
@@ -144,6 +150,7 @@ export function AddressMapPicker({
 			<Button
 				variant="outline"
 				size="sm"
+				disabled={disabled}
 				onClick={() => {
 					setDraft(value);
 					setPreview(null);

@@ -70,6 +70,9 @@ export const users = pgTable(
 		uniqueIndex("users_email_unique")
 			.on(table.email)
 			.where(sql`${table.email} IS NOT NULL`),
+		uniqueIndex("users_email_normalized_unique")
+			.on(sql`lower(trim(${table.email}))`)
+			.where(sql`${table.email} IS NOT NULL`),
 		uniqueIndex("users_mobile_account_type_unique")
 			.on(table.mobile, table.accountType)
 			.where(sql`${table.mobile} IS NOT NULL`),

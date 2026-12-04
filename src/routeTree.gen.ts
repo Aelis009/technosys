@@ -30,6 +30,7 @@ import { Route as TechnicianSubscriptionRouteImport } from './routes/technician.
 import { Route as AdminCategoriesSubcategoriesRouteImport } from './routes/admin.categories_.subcategories'
 import { Route as AdminTechniciansTechnicianIdRouteImport } from './routes/admin.technicians_.$technicianId'
 import { Route as ApiAdminCategoriesRouteImport } from './routes/api.admin.categories'
+import { Route as ApiCustomerProfilePhotoRouteImport } from './routes/api.customer.profile-photo'
 import { Route as ApiRazorpaySubscriptionWebhookRouteImport } from './routes/api.razorpay.subscription-webhook'
 import { Route as ApiTechnicianRegisterRouteImport } from './routes/api.technician.register'
 import { Route as ApiAdminTechnicianDocumentsDocumentIdRouteImport } from './routes/api.admin.technician-documents.$documentId'
@@ -142,6 +143,11 @@ const ApiAdminCategoriesRoute = ApiAdminCategoriesRouteImport.update({
   path: '/api/admin/categories',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCustomerProfilePhotoRoute = ApiCustomerProfilePhotoRouteImport.update({
+  id: '/api/customer/profile-photo',
+  path: '/api/customer/profile-photo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiRazorpaySubscriptionWebhookRoute =
   ApiRazorpaySubscriptionWebhookRouteImport.update({
     id: '/api/razorpay/subscription-webhook',
@@ -188,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/admin/categories/subcategories': typeof AdminCategoriesSubcategoriesRoute
   '/admin/technicians/$technicianId': typeof AdminTechniciansTechnicianIdRoute
   '/api/admin/categories': typeof ApiAdminCategoriesRoute
+  '/api/customer/profile-photo': typeof ApiCustomerProfilePhotoRoute
   '/api/razorpay/subscription-webhook': typeof ApiRazorpaySubscriptionWebhookRoute
   '/api/technician/register': typeof ApiTechnicianRegisterRoute
   '/api/admin/technician-documents/$documentId': typeof ApiAdminTechnicianDocumentsDocumentIdRoute
@@ -215,6 +222,7 @@ export interface FileRoutesByTo {
   '/admin/categories/subcategories': typeof AdminCategoriesSubcategoriesRoute
   '/admin/technicians/$technicianId': typeof AdminTechniciansTechnicianIdRoute
   '/api/admin/categories': typeof ApiAdminCategoriesRoute
+  '/api/customer/profile-photo': typeof ApiCustomerProfilePhotoRoute
   '/api/razorpay/subscription-webhook': typeof ApiRazorpaySubscriptionWebhookRoute
   '/api/technician/register': typeof ApiTechnicianRegisterRoute
   '/api/admin/technician-documents/$documentId': typeof ApiAdminTechnicianDocumentsDocumentIdRoute
@@ -243,6 +251,7 @@ export interface FileRoutesById {
   '/admin/categories_/subcategories': typeof AdminCategoriesSubcategoriesRoute
   '/admin/technicians_/$technicianId': typeof AdminTechniciansTechnicianIdRoute
   '/api/admin/categories': typeof ApiAdminCategoriesRoute
+  '/api/customer/profile-photo': typeof ApiCustomerProfilePhotoRoute
   '/api/razorpay/subscription-webhook': typeof ApiRazorpaySubscriptionWebhookRoute
   '/api/technician/register': typeof ApiTechnicianRegisterRoute
   '/api/admin/technician-documents/$documentId': typeof ApiAdminTechnicianDocumentsDocumentIdRoute
@@ -272,6 +281,7 @@ export interface FileRouteTypes {
     | '/admin/categories/subcategories'
     | '/admin/technicians/$technicianId'
     | '/api/admin/categories'
+    | '/api/customer/profile-photo'
     | '/api/razorpay/subscription-webhook'
     | '/api/technician/register'
     | '/api/admin/technician-documents/$documentId'
@@ -299,6 +309,7 @@ export interface FileRouteTypes {
     | '/admin/categories/subcategories'
     | '/admin/technicians/$technicianId'
     | '/api/admin/categories'
+    | '/api/customer/profile-photo'
     | '/api/razorpay/subscription-webhook'
     | '/api/technician/register'
     | '/api/admin/technician-documents/$documentId'
@@ -326,6 +337,7 @@ export interface FileRouteTypes {
     | '/admin/categories_/subcategories'
     | '/admin/technicians_/$technicianId'
     | '/api/admin/categories'
+    | '/api/customer/profile-photo'
     | '/api/razorpay/subscription-webhook'
     | '/api/technician/register'
     | '/api/admin/technician-documents/$documentId'
@@ -354,6 +366,7 @@ export interface RootRouteChildren {
   AdminCategoriesSubcategoriesRoute: typeof AdminCategoriesSubcategoriesRoute
   AdminTechniciansTechnicianIdRoute: typeof AdminTechniciansTechnicianIdRoute
   ApiAdminCategoriesRoute: typeof ApiAdminCategoriesRoute
+  ApiCustomerProfilePhotoRoute: typeof ApiCustomerProfilePhotoRoute
   ApiRazorpaySubscriptionWebhookRoute: typeof ApiRazorpaySubscriptionWebhookRoute
   ApiTechnicianRegisterRoute: typeof ApiTechnicianRegisterRoute
   ApiAdminTechnicianDocumentsDocumentIdRoute: typeof ApiAdminTechnicianDocumentsDocumentIdRoute
@@ -509,6 +522,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminCategoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/customer/profile-photo': {
+      id: '/api/customer/profile-photo'
+      path: '/api/customer/profile-photo'
+      fullPath: '/api/customer/profile-photo'
+      preLoaderRoute: typeof ApiCustomerProfilePhotoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/razorpay/subscription-webhook': {
       id: '/api/razorpay/subscription-webhook'
       path: '/api/razorpay/subscription-webhook'
@@ -562,6 +582,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminCategoriesSubcategoriesRoute: AdminCategoriesSubcategoriesRoute,
   AdminTechniciansTechnicianIdRoute: AdminTechniciansTechnicianIdRoute,
   ApiAdminCategoriesRoute: ApiAdminCategoriesRoute,
+  ApiCustomerProfilePhotoRoute: ApiCustomerProfilePhotoRoute,
   ApiRazorpaySubscriptionWebhookRoute: ApiRazorpaySubscriptionWebhookRoute,
   ApiTechnicianRegisterRoute: ApiTechnicianRegisterRoute,
   ApiAdminTechnicianDocumentsDocumentIdRoute:

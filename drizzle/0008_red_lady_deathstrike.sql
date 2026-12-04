@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "users_email_normalized_unique" ON "users" USING btree (lower(trim("email"))) WHERE "users"."email" IS NOT NULL;

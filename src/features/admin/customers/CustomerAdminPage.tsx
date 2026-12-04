@@ -74,9 +74,10 @@ export function CustomerAdminPage({
 						))}
 					</dl>
 					<p className="text-sm text-slate-600">
-						A profile is complete when it has a name and at least one saved
-						address with a street or address line, a city, and a valid six-digit
-						PIN. Email is optional. Profile status does not affect login.
+						A profile is complete when it has a name, verified mobile and
+						invoice email, and at least one saved address with a street or
+						address line, a city, and a valid six-digit PIN. Profile status
+						does not affect login.
 					</p>
 					<section
 						aria-label="Customer list"

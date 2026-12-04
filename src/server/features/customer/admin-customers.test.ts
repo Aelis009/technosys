@@ -159,6 +159,11 @@ test("uses a read-only snapshot, parameterized search, and SQL paging with a min
 	assert.equal(statements.at(-1)?.text, "commit");
 	const [summary, filtered, rows] = statements.slice(1, -1);
 	assert.deepEqual(summary.params, ["customer", "customer"]);
+	for (const statement of [summary, filtered, rows]) {
+		assert.match(statement.text, /"users"\."is_mobile_verified"/);
+		assert.match(statement.text, /"users"\."is_email_verified"/);
+		assert.match(statement.text, /"addresses"\."user_id" = "users"\."id"/);
+	}
 	assert.equal(filtered.params.includes(String.raw`%\%\%%`), true);
 	assert.doesNotMatch(filtered.text, /%%/);
 	assert.match(
@@ -216,7 +221,9 @@ test("classifies, searches and pages synthetic customer rows in disposable Postg
 	await sandbox.exec(`
 		create table users (id text primary key, name varchar(100), email varchar(255),
 			mobile varchar(20), created_at timestamptz not null, is_active boolean default true,
-			account_type text not null default 'customer');
+			account_type text not null default 'customer',
+			is_mobile_verified boolean not null default false,
+			is_email_verified boolean not null default false);
 		create table roles (id text primary key, name text not null);
 		create table user_roles (user_id text not null, role_id text not null);
 		create table addresses (id text primary key, user_id text not null, label text not null default 'Home',
@@ -234,6 +241,8 @@ test("classifies, searches and pages synthetic customer rows in disposable Postg
 			('tech', 'Tech', null, '9000000007', '2025-02-01'),
 			('unassigned', 'Unassigned', null, '9000000008', '2025-02-01');
 		update users set is_active = false where id = 'legacy';
+		update users set email = 'legacy@example.invalid' where id = 'legacy';
+		update users set is_mobile_verified = true, is_email_verified = true where id in ('legacy', 'street');
 		update users set account_type = 'admin' where id = 'staff';
 		update users set account_type = 'technician' where id = 'tech';
 		insert into user_roles values ('legacy','c'), ('street','c'), ('blank','c'), ('pin','c'),
@@ -272,7 +281,7 @@ test("classifies, searches and pages synthetic customer rows in disposable Postg
 			["pin", false],
 		],
 	);
-	assert.equal(all.rows[0]?.email, null);
+	assert.equal(all.rows[0]?.email, "legacy@example.invalid");
 	assert.equal(all.rows[0]?.address, "Old Lane, Surat, Gujarat, 395001");
 	assert.equal(all.rows[1]?.address, "Main Street, Ahmedabad, 380001");
 	assert.equal(all.rows[2]?.name, null);
@@ -325,4 +334,8 @@ test("classifies, searches and pages synthetic customer rows in disposable Postg
 		page: 1,
 		counts: all.counts,
 	});
+	await sandbox.exec("update users set is_email_verified = false where id = 'legacy'");
+	assert.deepEqual((await listAdminCustomers({ status: "complete" }, database)).rows.map((row) => row.id), ["street"]);
+	await sandbox.exec("update users set is_mobile_verified = false where id = 'street'");
+	assert.equal((await listAdminCustomers({}, database)).counts.complete, 0);
 });
