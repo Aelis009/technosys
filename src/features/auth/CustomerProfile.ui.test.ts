@@ -22,8 +22,17 @@ test("customer profile fits laptop and mobile and opens the address form", { ski
 	const fixture = {
 		name: "Anita Sharma", mobile: "9876543210", isMobileVerified: true,
 		email: null, isEmailVerified: false, ready: false, hasPhoto: false,
-		addresses: [{ id: "00000000-0000-4000-8000-000000000002", label: "Home", addressLine: "12 Garden Road", area: "Adajan", city: "Surat", state: "Gujarat", pincode: "395009", latitude: "21.1702000", longitude: "72.8311000", isDefault: true, isUsable: true }],
+		addresses: [
+			{ id: "00000000-0000-4000-8000-000000000002", label: "Home", addressLine: "12 Garden Road", area: "Adajan", city: "Surat", state: "Gujarat", pincode: "395009", latitude: "21.1702000", longitude: "72.8311000", isDefault: true, isUsable: true },
+			{ id: "00000000-0000-4000-8000-000000000003", label: "Office", addressLine: "Office Road", area: "", city: "Surat", state: "Gujarat", pincode: "395009", latitude: null, longitude: null, isDefault: false, isUsable: true },
+			{ id: "00000000-0000-4000-8000-000000000004", label: "Shop", addressLine: "Shop Road", area: "", city: "Surat", state: "Gujarat", pincode: "395009", latitude: null, longitude: null, isDefault: false, isUsable: true },
+		],
 	};
+	const delayed = new Map<string, Array<() => void>>();
+	(globalThis as typeof globalThis & { __uiWait?: (key: string) => Promise<void> }).__uiWait = (key) => new Promise<void>((resolve) => {
+		const queue = delayed.get(key) ?? []; queue.push(resolve); delayed.set(key, queue);
+	});
+	t.after(() => { for (const queue of delayed.values()) for (const resolve of queue) resolve(); delete (globalThis as typeof globalThis & { __uiWait?: unknown }).__uiWait; });
 	(globalThis as typeof globalThis & { __profileFixture?: unknown }).__profileFixture = fixture;
 	t.after(() => { delete (globalThis as typeof globalThis & { __profileFixture?: unknown }).__profileFixture; });
 	const mocks: Plugin = { name: "profile-ui-fixture", enforce: "pre", transform(code, id) {
@@ -37,7 +46,30 @@ test("customer profile fits laptop and mobile and opens the address form", { ski
 		if (path.endsWith("/src/server/features/customer/address-functions.ts")) {
 			const marker = 'export const getCustomerProfile = createServerFn({ method: "GET" }).handler(async () => {';
 			assert.ok(code.includes(marker));
-			return code.replace(marker, `${marker} return globalThis.__profileFixture;`);
+			let updated = code.replace(marker, `${marker} return globalThis.__profileFixture;`);
+			for (const [name, key] of [["saveCustomerAddress", "address-save"], ["deleteCustomerAddress", "address-remove"], ["defaultCustomerAddress", "address-default"]]) {
+				const pattern = new RegExp(`(export const ${name}[\\s\\S]*?\\.handler\\(async \\(\\{ data \\}\\) => \\{)`);
+				assert.match(updated, pattern);
+				updated = updated.replace(pattern, `$1 await globalThis.__uiWait("${key}"); return { success: true };`);
+			}
+			return updated;
+		}
+		if (path.endsWith("/src/server/features/customer/profile.ts")) {
+			return code.replace(".handler(async ({ data }) => {", '.handler(async ({ data }) => { await globalThis.__uiWait("name"); return { success: true };');
+		}
+		if (path.endsWith("/src/server/features/customer/email-functions.ts")) {
+			let updated = code;
+			for (const [name, key] of [["requestInvoiceEmail", "email-send"], ["verifyInvoiceEmail", "email-verify"]]) {
+				const pattern = new RegExp(`(export const ${name}[\\s\\S]*?\\.handler\\(async \\(\\{ data \\}\\) => \\{)`);
+				assert.match(updated, pattern);
+				updated = updated.replace(pattern, `$1 await globalThis.__uiWait("${key}"); return { success: true };`);
+			}
+			return updated;
+		}
+		if (path.endsWith("/src/server/features/customer/photo-functions.ts")) {
+			return code
+				.replace(".handler(async ({ data }) => {", '.handler(async ({ data }) => { await globalThis.__uiWait("photo-upload"); return { success: true };')
+				.replace(".handler(async () => {", '.handler(async () => { await globalThis.__uiWait("photo-remove"); return { success: true };');
 		}
 		if (path.endsWith("/src/server/features/customer/address-lookup.ts")) {
 			const marker = ".handler(async ({ data }) => {";
@@ -140,4 +172,65 @@ test("customer profile fits laptop and mobile and opens the address form", { ski
 		assert.equal(await evaluate(`document.querySelector('#address-addressLine').value`), "Manual house");
 		await evaluate(`document.querySelector('dialog[open] button[aria-label="Close modal"]').click()`);
 	}
+	(globalThis as typeof globalThis & { __profileFixture?: unknown }).__profileFixture = { ...fixture, hasPhoto: true };
+	await call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+	await call("Page.navigate", { url: new URL("/customer/profile", base).href });
+	assert.equal(await evaluate(`new Promise(resolve => { let n=0; const check=()=>{if(document.querySelector('#saved-addresses')?.innerText.includes('Shop')) return resolve(true); if(++n>300)return resolve(false); setTimeout(check,100)}; check()})`), true);
+	const release = async (key: string) => {
+		for (let n = 0; n < 100 && !delayed.get(key)?.length; n++) await new Promise((resolve) => setTimeout(resolve, 50));
+		const resolve = delayed.get(key)?.shift();
+		assert.ok(resolve, `mock request reached: ${key}`);
+		resolve();
+	};
+	const waitFor = async (expression: string) => {
+		assert.equal(await evaluate(`new Promise(resolve => {let n=0; const check=()=>{if(${expression})return resolve(true); if(++n>100)return resolve(false); setTimeout(check,50)}; check()})`), true, expression);
+	};
+	await evaluate(`[...document.querySelectorAll('#account-details button')].find(b=>b.textContent.includes('Save name')).click()`);
+	await waitFor(`document.querySelector('#account-details button[aria-busy="true"]')`);
+	assert.equal(await evaluate(`document.querySelector('#invoice-email button[type=submit]').disabled`), false);
+	assert.equal(await evaluate(`document.querySelector('#saved-addresses button').disabled`), false);
+	await evaluate(`(() => {const i=document.querySelector('#invoice-email-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'test@example.invalid'); i.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#invoice-email form').requestSubmit()})()`);
+	await waitFor(`document.querySelector('#invoice-email button[aria-busy="true"]')`);
+	assert.equal(await evaluate(`document.querySelector('#account-details button[aria-busy="true"]') !== null`), true);
+	assert.equal(await evaluate(`document.querySelector('#saved-addresses button').disabled`), false);
+	await release("email-send");
+	await waitFor(`document.querySelector('#invoice-code')`);
+	await release("name");
+	await waitFor(`document.body.innerText.includes('Name saved.') && document.body.innerText.includes('Verification code sent.')`);
+	await evaluate(`(() => {const i=document.querySelector('#invoice-code'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'123456'); i.dispatchEvent(new Event('input',{bubbles:true})); i.closest('form').requestSubmit()})()`);
+	await waitFor(`document.querySelector('#invoice-email button[aria-busy="true"]')`);
+	assert.equal(await evaluate(`document.querySelector('#account-details button[type=submit]').disabled`), false);
+	assert.equal(await evaluate(`[...document.querySelectorAll('#invoice-email button')].find(b=>b.textContent.includes('Resend')).disabled`), true);
+	await release("email-verify");
+	await waitFor(`document.body.innerText.includes('Invoice email verified.')`);
+	await evaluate(`(() => { const input=document.querySelector('#account-details input[type=file]'); const files=new DataTransfer(); files.items.add(new File(['test'],'photo.jpg',{type:'image/jpeg'})); input.files=files.files; input.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+	await waitFor(`[...document.querySelectorAll('#account-details button')].some(b=>b.textContent.trim()==='Upload')`);
+	await evaluate(`[...document.querySelectorAll('#account-details button')].find(b=>b.textContent.trim()==='Upload').click()`);
+	await waitFor(`[...document.querySelectorAll('#account-details button')].some(b=>b.textContent.trim()==='Upload' && b.getAttribute('aria-busy')==='true')`);
+	assert.equal(await evaluate(`[...document.querySelectorAll('#account-details button')].find(b=>b.textContent.trim()==='Save name').disabled`), false);
+	assert.equal(await evaluate(`[...document.querySelectorAll('#account-details button')].find(b=>b.textContent.trim()==='Remove').disabled`), true);
+	await release("photo-upload");
+	await waitFor(`document.body.innerText.includes('Photo updated.')`);
+	await evaluate(`[...document.querySelectorAll('#account-details button')].find(b=>b.textContent.trim()==='Remove').click()`);
+	await waitFor(`[...document.querySelectorAll('#account-details button')].some(b=>b.textContent.trim()==='Remove' && b.getAttribute('aria-busy')==='true')`);
+	assert.equal(await evaluate(`[...document.querySelectorAll('#account-details button')].find(b=>b.textContent.trim()==='Save name').disabled`), false);
+	await release("photo-remove");
+	await waitFor(`document.body.innerText.includes('Photo removed.')`);
+	await evaluate(`[...document.querySelectorAll('#saved-addresses article')].find(a=>a.innerText.includes('Office')).querySelector('button:nth-of-type(2)').click()`);
+	await waitFor(`[...document.querySelectorAll('#saved-addresses article')].find(a=>a.innerText.includes('Office')).querySelector('[aria-busy="true"]')`);
+	assert.equal(await evaluate(`[...document.querySelectorAll('#saved-addresses article')].find(a=>a.innerText.includes('Shop')).querySelector('button').disabled`), false);
+	await evaluate(`[...document.querySelectorAll('#saved-addresses article')].find(a=>a.innerText.includes('Shop')).querySelector('button:last-of-type').click()`);
+	await waitFor(`[...document.querySelectorAll('#saved-addresses article')].find(a=>a.innerText.includes('Shop')).querySelector('[aria-busy="true"]')`);
+	assert.equal(await evaluate(`document.querySelector('#account-details button[type=submit]').disabled`), false);
+	await release("address-remove");
+	await release("address-default");
+	await waitFor(`document.body.innerText.includes('Address removed.') && document.body.innerText.includes('Default address updated.')`);
+	await evaluate(`document.querySelector('#saved-addresses > div button').click()`);
+	await waitFor(`document.querySelector('dialog[open] #address-label')`);
+	await evaluate(`(() => {for(const [key,value] of Object.entries({label:'Home',addressLine:'Manual',city:'Surat',state:'Gujarat',pincode:'395001'})){const i=document.querySelector('#address-'+key); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,value); i.dispatchEvent(new Event('input',{bubbles:true}))} document.querySelector('dialog[open] form').requestSubmit()})()`);
+	await waitFor(`document.querySelector('dialog[open] button[aria-busy="true"]')`);
+	assert.equal(await evaluate(`document.querySelector('dialog[open] button[aria-label="Close modal"]').disabled`), true);
+	assert.equal(await evaluate(`document.querySelector('#account-details button[type=submit]').disabled`), false);
+	await release("address-save");
+	await waitFor(`!document.querySelector('dialog[open]') && document.body.innerText.includes('Address saved.')`);
 });

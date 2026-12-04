@@ -16,6 +16,7 @@ interface ModalProps {
 	description?: string;
 	size?: ModalSize;
 	closeOnBackdrop?: boolean;
+	disableClose?: boolean;
 	children: ReactNode;
 }
 
@@ -26,6 +27,7 @@ export function Modal({
 	description,
 	size = "md",
 	closeOnBackdrop = true,
+	disableClose = false,
 	children,
 }: ModalProps) {
 	const dialogRef = useRef<HTMLDialogElement>(null);
@@ -49,17 +51,17 @@ export function Modal({
 			aria-labelledby={titleId}
 			aria-describedby={description ? descriptionId : undefined}
 			onClose={(event) => {
-				if (event.target === dialogRef.current) onClose();
+				if (event.target === dialogRef.current && !disableClose) onClose();
 			}}
 			onKeyDown={(event) => {
 				if (event.key === "Escape") {
 					event.preventDefault();
 					event.stopPropagation();
-					onClose();
+					if (!disableClose) onClose();
 				}
 			}}
 			onClick={(event) => {
-				if (closeOnBackdrop && event.target === dialogRef.current) {
+				if (closeOnBackdrop && !disableClose && event.target === dialogRef.current) {
 					onClose();
 				}
 			}}
@@ -79,6 +81,7 @@ export function Modal({
 				<button
 					type="button"
 					onClick={onClose}
+					disabled={disableClose}
 					aria-label="Close modal"
 					className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
 				>

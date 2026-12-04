@@ -1,7 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Camera, Check, CheckCircle2, Circle, Home, Mail, MapPin, Pencil, Plus, ShieldCheck, Smartphone, Trash2, UserRound } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button, FormField, Modal, TextInput } from "#/components/ui";
 import { defaultCustomerAddress, deleteCustomerAddress, getCustomerProfile, saveCustomerAddress } from "#/server/features/customer/address-functions";
 import { requestInvoiceEmail, verifyInvoiceEmail } from "#/server/features/customer/email-functions";
@@ -34,9 +34,10 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 	const [name, setName] = useState(initialName);
 	const [form, setForm] = useState<typeof empty & { id?: string }>(empty);
 	const [addressOpen, setAddressOpen] = useState(false);
-	const [error, setError] = useState("");
-	const [notice, setNotice] = useState("");
-	const [busy, setBusy] = useState(false);
+	const [feedback, setFeedback] = useState<Record<string, { error?: string; notice?: string }>>({});
+	const [pending, setPending] = useState<Record<string, boolean>>({});
+	const held = useRef(new Set<string>());
+	const refreshQueue = useRef<Promise<void>>(Promise.resolve());
 	const [email, setEmail] = useState("");
 	const [code, setCode] = useState("");
 	const [sentEmail, setSentEmail] = useState("");
@@ -44,14 +45,37 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 	const [photoVersion, setPhotoVersion] = useState(0);
 	const [mapFeedback, setMapFeedback] = useState("");
 	const pin = useMemo(() => form.latitude && form.longitude ? { lat: Number(form.latitude), lon: Number(form.longitude) } : null, [form.latitude, form.longitude]);
-	const refresh = useCallback(async () => { setProfile(await get()); }, [get]);
-	useEffect(() => { refresh().catch(() => setError("Unable to load your profile.")); }, [refresh]);
-	async function run(action: () => Promise<unknown>, success?: string) {
-		setBusy(true); setError(""); setNotice("");
-		try { await action(); await refresh(); if (success) setNotice(success); }
-		catch (e) { setError(e instanceof Error ? e.message : "Unable to update your profile."); }
-		finally { setBusy(false); }
+	const refresh = useCallback(() => {
+		const next = refreshQueue.current.catch(() => {}).then(async () => { setProfile(await get()); });
+		refreshQueue.current = next;
+		return next;
+	}, [get]);
+	useEffect(() => { refresh().catch(() => setFeedback((current) => ({ ...current, load: { error: "Unable to load your profile." } }))); }, [refresh]);
+	async function run(key: string, locks: string[], action: () => Promise<unknown>, success?: string) {
+		if (locks.some((lock) => held.current.has(lock))) return;
+		for (const lock of locks) held.current.add(lock);
+		setPending((current) => ({ ...current, [key]: true }));
+		setFeedback((current) => ({ ...current, [key]: {} }));
+		try {
+			await action();
+			await refresh();
+			if (success) setFeedback((current) => ({ ...current, [key]: { notice: success } }));
+		} catch (e) {
+			setFeedback((current) => ({ ...current, [key]: { error: e instanceof Error ? e.message : "Unable to update your profile." } }));
+		} finally {
+			for (const lock of locks) held.current.delete(lock);
+			setPending((current) => ({ ...current, [key]: false }));
+		}
 	}
+	const message = (key: string) => {
+		const item = feedback[key];
+		if (!item?.error && !item?.notice) return null;
+		return <p role={item.error ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm ${item.error ? "border-rose-200 bg-rose-50 text-rose-700" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>{item.error ?? item.notice}</p>;
+	};
+	const emailBusy = !!pending["email-send"] || !!pending["email-verify"];
+	const photoBusy = !!pending["photo-upload"] || !!pending["photo-remove"];
+	const addressSaving = !!pending["address-save"];
+	const defaultBusy = Object.keys(pending).some((key) => pending[key] && (key.startsWith("address-default:") || key.startsWith("address-default-remove:"))) || (addressSaving && form.isDefault);
 	function edit(a: Address) {
 		setForm({ id: a.id, label: a.label, addressLine: a.addressLine, area: a.area ?? "", city: a.city, state: a.state, pincode: a.pincode, latitude: a.latitude ?? "", longitude: a.longitude ?? "", isDefault: a.isDefault });
 		setMapFeedback("");
@@ -63,7 +87,8 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 	}
 	function submit(e: FormEvent) {
 		e.preventDefault();
-		void run(async () => { await save({ data: form }); setAddressOpen(false); setForm(empty); }, "Address saved.");
+		const locks = ["address-save", ...(form.id ? [`address:${form.id}`] : []), ...(form.isDefault ? ["address-default"] : [])];
+		void run("address-save", locks, async () => { await save({ data: form }); setAddressOpen(false); setForm(empty); }, "Address saved.");
 	}
 	const requirements = profile ? [
 		{ label: "Your name", done: !!profile.name?.trim(), href: "#account-details", action: "Add your name" },
@@ -80,8 +105,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 			</div>
 			<div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 sm:flex"><ShieldCheck className="h-4 w-4 text-brand-600" aria-hidden="true" /> Your details stay private</div>
 		</header>
-		{error && !addressOpen && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-		{notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+		{message("load")}
 		{profile ? <>
 			<div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
 				<section id="account-details" className={`${panel} scroll-mt-24 p-5 sm:p-7`}>
@@ -91,19 +115,21 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 							{profile.hasPhoto ? <img className="h-full w-full object-cover" src={`/api/customer/profile-photo?v=${photoVersion}`} alt="Your profile" /> : <UserRound className="h-9 w-9" aria-hidden="true" />}
 						</div>
 						<div className="min-w-0 flex-1"><p className="break-words font-semibold">{profile.name?.trim() || "Your profile"}</p><p className="mt-1 text-sm text-slate-500">Profile photo is optional and private.</p>
-							<form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (!photo) return; void run(async () => {
+							<form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (!photo) return; void run("photo-upload", ["photo"], async () => {
 								const data = new FormData(); data.set("photo", photo); await uploadPhoto({ data }); setPhoto(null); setPhotoVersion((v) => v + 1);
 							}, "Photo updated."); }}>
-								<label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-600"><Camera className="h-4 w-4" aria-hidden="true" /> Choose photo<input className="sr-only" type="file" accept="image/jpeg,image/png" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} /></label>
-								{photo && <><span className="max-w-40 truncate text-xs text-slate-500">{photo.name}</span><Button type="submit" size="sm" isLoading={busy}>Upload</Button></>}
-								{profile.hasPhoto && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(async () => { await removePhoto(); setPhotoVersion((v) => v + 1); }, "Photo removed.")}>Remove</Button>}
+								<label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-600"><Camera className="h-4 w-4" aria-hidden="true" /> Choose photo<input className="sr-only" type="file" disabled={photoBusy} accept="image/jpeg,image/png" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} /></label>
+								{photo && <><span className="max-w-40 truncate text-xs text-slate-500">{photo.name}</span><Button type="submit" size="sm" isLoading={pending["photo-upload"]} disabled={!!pending["photo-remove"]}>Upload</Button></>}
+								{profile.hasPhoto && <Button variant="ghost" size="sm" isLoading={pending["photo-remove"]} disabled={!!pending["photo-upload"]} onClick={() => void run("photo-remove", ["photo"], async () => { await removePhoto(); setPhotoVersion((v) => v + 1); }, "Photo removed.")}>Remove</Button>}
 							</form><p className="mt-2 text-xs text-slate-500">JPG or PNG, up to 5 MB</p>
+							<div className="mt-2 space-y-2">{message("photo-upload")}{message("photo-remove")}</div>
 						</div>
 					</div>
-					<form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); void run(async () => { await saveName({ data: { name } }); await router.invalidate(); }, "Name saved."); }}>
+					<form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); void run("name", ["name"], async () => { await saveName({ data: { name } }); await router.invalidate(); }, "Name saved."); }}>
 						<FormField id="customer-name" label="Full name" required><TextInput id="customer-name" autoComplete="name" maxLength={100} required value={name} onChange={(e) => setName(e.target.value)} placeholder="Enter your name" /></FormField>
 						<FormField id="customer-mobile" label="Mobile number"><div className="relative"><TextInput id="customer-mobile" value={profile.mobile ?? "Not provided"} readOnly className="pr-24" /><span className={`absolute inset-y-0 right-3 flex items-center gap-1 text-xs font-semibold ${profile.isMobileVerified && profile.mobile?.trim() ? "text-emerald-700" : "text-amber-700"}`}><Smartphone className="h-3.5 w-3.5" aria-hidden="true" />{profile.isMobileVerified && profile.mobile?.trim() ? "Verified" : "Unverified"}</span></div></FormField>
-						<Button type="submit" isLoading={busy}>Save name</Button>
+						<Button type="submit" isLoading={pending.name}>Save name</Button>
+						{message("name")}
 					</form>
 				</section>
 				<section aria-labelledby="readiness-title" className={`${panel} p-5 sm:p-6`}>
@@ -122,37 +148,47 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 					<div className="flex items-start gap-3"><div className="rounded-xl bg-blue-50 p-2.5 text-blue-700"><Mail className="h-5 w-5" aria-hidden="true" /></div><div className="min-w-0"><h2 className="text-lg font-bold">Invoice email</h2><p className="mt-1 text-sm leading-5 text-slate-500">Where we'll send your invoices.</p></div></div>
 					<div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-xs font-medium text-slate-500">Current email</p><div className="mt-1 flex flex-wrap items-center gap-2"><p className="min-w-0 break-all text-sm font-semibold text-slate-800">{profile.email || "No email added"}</p><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${profile.email && profile.isEmailVerified ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800"}`}>{profile.email && profile.isEmailVerified ? "Verified" : "Not verified"}</span></div></div>
 					<p className="mt-4 text-xs leading-5 text-slate-500">Your existing verified email stays unchanged until you verify a new one.</p>
-					<form onSubmit={(e) => { e.preventDefault(); void run(async () => { await requestEmail({ data: { email } }); setSentEmail(email.trim().toLowerCase()); setCode(""); }, "Verification code sent."); }} className="mt-4 space-y-3">
-						<FormField id="invoice-email-input" label={profile.email ? "New email address" : "Email address"}><TextInput id="invoice-email-input" type="email" autoComplete="email" maxLength={255} required value={email} placeholder="you@example.com" onChange={(e) => { setEmail(e.target.value); setSentEmail(""); }} /></FormField>
-						<Button type="submit" variant="outline" isLoading={busy}>{sentEmail ? "Resend code" : "Send verification code"}</Button>
+					<form onSubmit={(e) => { e.preventDefault(); void run("email-send", ["email"], async () => { await requestEmail({ data: { email } }); setSentEmail(email.trim().toLowerCase()); setCode(""); }, "Verification code sent."); }} className="mt-4 space-y-3">
+						<FormField id="invoice-email-input" label={profile.email ? "New email address" : "Email address"}><TextInput id="invoice-email-input" type="email" autoComplete="email" maxLength={255} required disabled={emailBusy} value={email} placeholder="you@example.com" onChange={(e) => { setEmail(e.target.value); setSentEmail(""); }} /></FormField>
+						<Button type="submit" variant="outline" isLoading={pending["email-send"]} disabled={!!pending["email-verify"]}>{sentEmail ? "Resend code" : "Send verification code"}</Button>
+						{message("email-send")}
 					</form>
-					{sentEmail && <form className="mt-4 space-y-3 border-t border-slate-100 pt-4" onSubmit={(e) => { e.preventDefault(); void run(async () => { await verifyEmail({ data: { email: sentEmail, code } }); setSentEmail(""); setEmail(""); setCode(""); }, "Invoice email verified."); }}>
-						<FormField id="invoice-code" label="Verification code" hint={`Sent to ${sentEmail}`}><TextInput id="invoice-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value)} /></FormField>
-						<Button type="submit" isLoading={busy}>Verify email</Button>
+					{sentEmail && <form className="mt-4 space-y-3 border-t border-slate-100 pt-4" onSubmit={(e) => { e.preventDefault(); void run("email-verify", ["email"], async () => { await verifyEmail({ data: { email: sentEmail, code } }); setSentEmail(""); setEmail(""); setCode(""); }, "Invoice email verified."); }}>
+						<FormField id="invoice-code" label="Verification code" hint={`Sent to ${sentEmail}`}><TextInput id="invoice-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={emailBusy} value={code} onChange={(e) => setCode(e.target.value)} /></FormField>
+						<Button type="submit" isLoading={pending["email-verify"]} disabled={!!pending["email-send"]}>Verify email</Button>
 					</form>}
+					<div className="mt-3">{message("email-verify")}</div>
 				</section>
 				<section id="saved-addresses" className={`${panel} scroll-mt-24 p-5 sm:p-7`}>
 					<div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-start gap-3"><div className="rounded-xl bg-violet-50 p-2.5 text-violet-700"><MapPin className="h-5 w-5" aria-hidden="true" /></div><div><h2 className="text-lg font-bold">Saved addresses</h2><p className="mt-1 text-sm text-slate-500">Keep service locations handy.</p></div></div>
-						<Button variant="outline" size="sm" leftIcon={<Plus className="h-4 w-4" />} disabled={busy} onClick={() => { setForm(empty); setMapFeedback(""); setAddressOpen(true); }}>Add address</Button>
+						<Button variant="outline" size="sm" leftIcon={<Plus className="h-4 w-4" />} disabled={addressSaving} onClick={() => { setForm(empty); setMapFeedback(""); setAddressOpen(true); }}>Add address</Button>
 					</div>
-					{profile.addresses.length === 0 ? <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-5 py-8 text-center"><Home className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" /><p className="mt-3 text-sm font-semibold">No addresses saved yet</p><p className="mx-auto mt-1 max-w-sm text-sm leading-5 text-slate-500">Add a service address to complete your booking profile.</p><Button className="mt-4" size="sm" variant="outline" disabled={busy} onClick={() => { setForm(empty); setMapFeedback(""); setAddressOpen(true); }}>Add your first address</Button></div> :
-						<div className="mt-5 grid gap-3 sm:grid-cols-2">{profile.addresses.map((a) => <article key={a.id} className="min-w-0 rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center gap-2"><h3 className="break-words text-sm font-bold">{a.label}</h3>{a.isDefault && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">Default</span>}</div><p className="mt-2 break-words text-sm leading-6 text-slate-600">{[a.addressLine?.trim() || a.street, a.area, a.city, a.state, a.pincode].filter(Boolean).join(", ")}</p>{!a.isUsable && <p className="mt-2 text-xs text-amber-700">Update this address to use it for bookings.</p>}<div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 border-t border-slate-100 pt-3"><button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-brand-700 disabled:opacity-50" disabled={busy} onClick={() => edit(a)}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit</button>{!a.isDefault && <button type="button" className="text-xs font-semibold text-slate-700 hover:text-brand-700 disabled:opacity-50" disabled={busy} onClick={() => void run(() => makeDefault({ data: { id: a.id } }), "Default address updated.")}>Make default</button>}<button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 hover:text-rose-900 disabled:opacity-50" disabled={busy} onClick={() => void run(() => remove({ data: { id: a.id } }), "Address removed.")}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove</button></div></article>)}</div>}
+					{!addressOpen && <div className="mt-3 space-y-2">{Object.keys(feedback).filter((key) => key.startsWith("address-")).map((key) => <div key={key}>{message(key)}</div>)}</div>}
+					{profile.addresses.length === 0 ? <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-5 py-8 text-center"><Home className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" /><p className="mt-3 text-sm font-semibold">No addresses saved yet</p><p className="mx-auto mt-1 max-w-sm text-sm leading-5 text-slate-500">Add a service address to complete your booking profile.</p><Button className="mt-4" size="sm" variant="outline" disabled={addressSaving} onClick={() => { setForm(empty); setMapFeedback(""); setAddressOpen(true); }}>Add your first address</Button></div> :
+						<div className="mt-5 grid gap-3 sm:grid-cols-2">{profile.addresses.map((a) => {
+							const defaultKey = `address-default:${a.id}`;
+							const removeKey = `${a.isDefault ? "address-default-remove" : "address-remove"}:${a.id}`;
+							const rowBusy = !!pending[defaultKey] || !!pending[`address-remove:${a.id}`] || !!pending[`address-default-remove:${a.id}`] || (addressSaving && form.id === a.id);
+							return <article key={a.id} className="min-w-0 rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center gap-2"><h3 className="break-words text-sm font-bold">{a.label}</h3>{a.isDefault && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">Default</span>}</div><p className="mt-2 break-words text-sm leading-6 text-slate-600">{[a.addressLine?.trim() || a.street, a.area, a.city, a.state, a.pincode].filter(Boolean).join(", ")}</p>{!a.isUsable && <p className="mt-2 text-xs text-amber-700">Update this address to use it for bookings.</p>}<div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 border-t border-slate-100 pt-3"><button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-brand-700 disabled:opacity-50" disabled={rowBusy} onClick={() => edit(a)}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit</button>{!a.isDefault && <button type="button" aria-busy={pending[defaultKey] || undefined} className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-brand-700 disabled:opacity-50" disabled={rowBusy || defaultBusy} onClick={() => void run(defaultKey, [`address:${a.id}`, "address-default"], () => makeDefault({ data: { id: a.id } }), "Default address updated.")}>{pending[defaultKey] && <span aria-hidden="true" className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />}Make default</button>}<button type="button" aria-busy={pending[removeKey] || undefined} className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 hover:text-rose-900 disabled:opacity-50" disabled={rowBusy || (a.isDefault && defaultBusy)} onClick={() => void run(removeKey, [`address:${a.id}`, ...(a.isDefault ? ["address-default"] : [])], () => remove({ data: { id: a.id } }), "Address removed.")}>{pending[removeKey] ? <span aria-hidden="true" className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />} Remove</button></div></article>;
+						})}</div>}
 				</section>
 			</div>
-			<Modal open={addressOpen} onClose={() => { if (!busy) setAddressOpen(false); }} title={form.id ? "Edit address" : "Add an address"} description="Save a service location for a future booking." size="lg" closeOnBackdrop={!busy}>
+			<Modal open={addressOpen} onClose={() => { if (!addressSaving) setAddressOpen(false); }} title={form.id ? "Edit address" : "Add an address"} description="Save a service location for a future booking." size="lg" closeOnBackdrop={!addressSaving} disableClose={addressSaving}>
 				<form onSubmit={submit} className="space-y-4">
-					{error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
+					{message("address-save")}
+					<fieldset disabled={addressSaving} className="space-y-4">
 					<div className="grid gap-4 sm:grid-cols-2">
 						{([
 							["label", "Label", 50], ["addressLine", "Address line", 550], ["area", "Area (optional)", 150],
 							["city", "City", 100], ["state", "State", 100], ["pincode", "PIN", 6],
 						] as const).map(([key, label, maxLength]) => <FormField key={key} id={`address-${key}`} label={label} required={key !== "area"} className={key === "addressLine" ? "sm:col-span-2" : ""}><TextInput id={`address-${key}`} value={form[key]} maxLength={maxLength} required={key !== "area"} inputMode={key === "pincode" ? "numeric" : undefined} pattern={key === "pincode" ? "[1-9][0-9]{5}" : undefined} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></FormField>)}
 					</div>
-					<div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-4"><AddressMapPicker value={pin} onChange={selectPin} lookupPin={lookupPin} disabled={busy} /><output className="text-sm text-slate-600">{pin ? `Map pin selected. ${mapFeedback}` : "Map pin optional. You can enter the address manually."}</output></div>
+					<div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-4"><AddressMapPicker value={pin} onChange={selectPin} lookupPin={lookupPin} disabled={addressSaving} /><output className="text-sm text-slate-600">{pin ? `Map pin selected. ${mapFeedback}` : "Map pin optional. You can enter the address manually."}</output></div>
 					<label className="flex items-center gap-2 text-sm font-medium text-slate-700"><input type="checkbox" checked={form.isDefault} onChange={(e) => setForm({ ...form, isDefault: e.target.checked })} /> Set as default address</label>
-					<div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4"><Button variant="outline" disabled={busy} onClick={() => setAddressOpen(false)}>Cancel</Button><Button type="submit" isLoading={busy} leftIcon={<Check className="h-4 w-4" />}>Save address</Button></div>
+					</fieldset>
+					<div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4"><Button variant="outline" disabled={addressSaving} onClick={() => setAddressOpen(false)}>Cancel</Button><Button type="submit" disabled={form.isDefault && defaultBusy && !addressSaving} isLoading={addressSaving} leftIcon={<Check className="h-4 w-4" />}>Save address</Button></div>
 				</form>
 			</Modal>
-		</> : !error && <p role="status" className="rounded-2xl bg-white p-6 text-sm text-slate-600">Loading your profile…</p>}
+		</> : !feedback.load?.error && <p role="status" className="rounded-2xl bg-white p-6 text-sm text-slate-600">Loading your profile…</p>}
 	</div>;
 }
