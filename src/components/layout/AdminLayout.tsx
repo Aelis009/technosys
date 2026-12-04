@@ -5,8 +5,6 @@ import { getAdminNavItems, type LayoutUser } from "./navigation";
 interface AdminLayoutProps {
 	user: LayoutUser;
 	pendingTechniciansCount?: number;
-	onLogout?: () => void;
-	isLoggingOut?: boolean;
 	pageTitle?: string;
 	pageDescription?: string;
 	pageActions?: ReactNode;
@@ -16,8 +14,6 @@ interface AdminLayoutProps {
 export function AdminLayout({
 	user,
 	pendingTechniciansCount,
-	onLogout,
-	isLoggingOut = false,
 	pageTitle,
 	pageDescription,
 	pageActions,
@@ -31,8 +27,7 @@ export function AdminLayout({
 			navLabel="Administrator"
 			navItems={getAdminNavItems(pendingTechniciansCount)}
 			user={user}
-			onLogout={onLogout}
-			isLoggingOut={isLoggingOut}
+			profileTo="/admin/profile"
 			pageTitle={pageTitle}
 			pageDescription={pageDescription}
 			pageActions={pageActions}

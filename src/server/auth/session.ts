@@ -60,7 +60,10 @@ function clearSessionCookie(): void {
 	deleteCookie(sessionCookieName, getSessionCookieOptions());
 }
 
-export async function createSession(userId: string): Promise<void> {
+export async function createSession(
+	userId: string,
+	expectedPasswordHash?: string,
+): Promise<void> {
 	assertSameOrigin();
 
 	const token = randomBytes(32).toString("base64url");
@@ -70,11 +73,14 @@ export async function createSession(userId: string): Promise<void> {
 	const expiresAt = new Date(now.getTime() + sessionLifetimeSeconds * 1000);
 
 	const insert = async (connection: Pick<typeof db, "execute">) => {
+		// Staff login and password reset serialize on the user row. A login
+		// that verified an old hash must not create a session after reset.
 		const result = await connection.execute(sql`
 			insert into ${sessions} ("user_id", "token_hash", "expires_at")
 			select ${users.id}, ${tokenHash}, ${expiresAt.toISOString()}::timestamptz
 			from ${users}
 			where ${users.id} = ${userId} and ${users.isActive}
+			${expectedPasswordHash === undefined ? sql`` : sql`and ${users.passwordHash} = ${expectedPasswordHash} for update`}
 			returning 1
 		`);
 		if (!result.rows.length) {

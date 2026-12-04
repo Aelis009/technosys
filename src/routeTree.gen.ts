@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AdminCategoriesRouteImport } from './routes/admin.categories'
 import { Route as AdminDashboardRouteImport } from './routes/admin.dashboard'
+import { Route as AdminProfileRouteImport } from './routes/admin.profile'
 import { Route as AdminTechniciansRouteImport } from './routes/admin.technicians'
 import { Route as CustomerLoginRouteImport } from './routes/customer.login'
 import { Route as CustomerProfileRouteImport } from './routes/customer.profile'
@@ -20,6 +21,7 @@ import { Route as TechnicianDashboardRouteImport } from './routes/technician.das
 import { Route as TechnicianLoginRouteImport } from './routes/technician.login'
 import { Route as TechnicianProfileRouteImport } from './routes/technician.profile'
 import { Route as TechnicianRegisterRouteImport } from './routes/technician.register'
+import { Route as TechnicianResetPasswordRouteImport } from './routes/technician.reset-password'
 import { Route as TechnicianStatusRouteImport } from './routes/technician.status'
 import { Route as AdminCategoriesSubcategoriesRouteImport } from './routes/admin.categories_.subcategories'
 import { Route as AdminTechniciansTechnicianIdRouteImport } from './routes/admin.technicians_.$technicianId'
@@ -46,6 +48,11 @@ const AdminCategoriesRoute = AdminCategoriesRouteImport.update({
 const AdminDashboardRoute = AdminDashboardRouteImport.update({
   id: '/admin/dashboard',
   path: '/admin/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminProfileRoute = AdminProfileRouteImport.update({
+  id: '/admin/profile',
+  path: '/admin/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminTechniciansRoute = AdminTechniciansRouteImport.update({
@@ -81,6 +88,11 @@ const TechnicianProfileRoute = TechnicianProfileRouteImport.update({
 const TechnicianRegisterRoute = TechnicianRegisterRouteImport.update({
   id: '/technician/register',
   path: '/technician/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TechnicianResetPasswordRoute = TechnicianResetPasswordRouteImport.update({
+  id: '/technician/reset-password',
+  path: '/technician/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TechnicianStatusRoute = TechnicianStatusRouteImport.update({
@@ -128,6 +140,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/dashboard': typeof AdminDashboardRoute
+  '/admin/profile': typeof AdminProfileRoute
   '/admin/technicians': typeof AdminTechniciansRoute
   '/customer/login': typeof CustomerLoginRoute
   '/customer/profile': typeof CustomerProfileRoute
@@ -135,6 +148,7 @@ export interface FileRoutesByFullPath {
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
   '/technician/register': typeof TechnicianRegisterRoute
+  '/technician/reset-password': typeof TechnicianResetPasswordRoute
   '/technician/status': typeof TechnicianStatusRoute
   '/admin/categories/subcategories': typeof AdminCategoriesSubcategoriesRoute
   '/admin/technicians/$technicianId': typeof AdminTechniciansTechnicianIdRoute
@@ -148,6 +162,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/dashboard': typeof AdminDashboardRoute
+  '/admin/profile': typeof AdminProfileRoute
   '/admin/technicians': typeof AdminTechniciansRoute
   '/customer/login': typeof CustomerLoginRoute
   '/customer/profile': typeof CustomerProfileRoute
@@ -155,6 +170,7 @@ export interface FileRoutesByTo {
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
   '/technician/register': typeof TechnicianRegisterRoute
+  '/technician/reset-password': typeof TechnicianResetPasswordRoute
   '/technician/status': typeof TechnicianStatusRoute
   '/admin/categories/subcategories': typeof AdminCategoriesSubcategoriesRoute
   '/admin/technicians/$technicianId': typeof AdminTechniciansTechnicianIdRoute
@@ -169,6 +185,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/dashboard': typeof AdminDashboardRoute
+  '/admin/profile': typeof AdminProfileRoute
   '/admin/technicians': typeof AdminTechniciansRoute
   '/customer/login': typeof CustomerLoginRoute
   '/customer/profile': typeof CustomerProfileRoute
@@ -176,6 +193,7 @@ export interface FileRoutesById {
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
   '/technician/register': typeof TechnicianRegisterRoute
+  '/technician/reset-password': typeof TechnicianResetPasswordRoute
   '/technician/status': typeof TechnicianStatusRoute
   '/admin/categories_/subcategories': typeof AdminCategoriesSubcategoriesRoute
   '/admin/technicians_/$technicianId': typeof AdminTechniciansTechnicianIdRoute
@@ -191,6 +209,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/admin/categories'
     | '/admin/dashboard'
+    | '/admin/profile'
     | '/admin/technicians'
     | '/customer/login'
     | '/customer/profile'
@@ -198,6 +217,7 @@ export interface FileRouteTypes {
     | '/technician/login'
     | '/technician/profile'
     | '/technician/register'
+    | '/technician/reset-password'
     | '/technician/status'
     | '/admin/categories/subcategories'
     | '/admin/technicians/$technicianId'
@@ -211,6 +231,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/admin/categories'
     | '/admin/dashboard'
+    | '/admin/profile'
     | '/admin/technicians'
     | '/customer/login'
     | '/customer/profile'
@@ -218,6 +239,7 @@ export interface FileRouteTypes {
     | '/technician/login'
     | '/technician/profile'
     | '/technician/register'
+    | '/technician/reset-password'
     | '/technician/status'
     | '/admin/categories/subcategories'
     | '/admin/technicians/$technicianId'
@@ -231,6 +253,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/admin/categories'
     | '/admin/dashboard'
+    | '/admin/profile'
     | '/admin/technicians'
     | '/customer/login'
     | '/customer/profile'
@@ -238,6 +261,7 @@ export interface FileRouteTypes {
     | '/technician/login'
     | '/technician/profile'
     | '/technician/register'
+    | '/technician/reset-password'
     | '/technician/status'
     | '/admin/categories_/subcategories'
     | '/admin/technicians_/$technicianId'
@@ -252,6 +276,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   AdminCategoriesRoute: typeof AdminCategoriesRoute
   AdminDashboardRoute: typeof AdminDashboardRoute
+  AdminProfileRoute: typeof AdminProfileRoute
   AdminTechniciansRoute: typeof AdminTechniciansRoute
   CustomerLoginRoute: typeof CustomerLoginRoute
   CustomerProfileRoute: typeof CustomerProfileRoute
@@ -259,6 +284,7 @@ export interface RootRouteChildren {
   TechnicianLoginRoute: typeof TechnicianLoginRoute
   TechnicianProfileRoute: typeof TechnicianProfileRoute
   TechnicianRegisterRoute: typeof TechnicianRegisterRoute
+  TechnicianResetPasswordRoute: typeof TechnicianResetPasswordRoute
   TechnicianStatusRoute: typeof TechnicianStatusRoute
   AdminCategoriesSubcategoriesRoute: typeof AdminCategoriesSubcategoriesRoute
   AdminTechniciansTechnicianIdRoute: typeof AdminTechniciansTechnicianIdRoute
@@ -296,6 +322,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/dashboard'
       fullPath: '/admin/dashboard'
       preLoaderRoute: typeof AdminDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/profile': {
+      id: '/admin/profile'
+      path: '/admin/profile'
+      fullPath: '/admin/profile'
+      preLoaderRoute: typeof AdminProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/technicians': {
@@ -345,6 +378,13 @@ declare module '@tanstack/react-router' {
       path: '/technician/register'
       fullPath: '/technician/register'
       preLoaderRoute: typeof TechnicianRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/technician/reset-password': {
+      id: '/technician/reset-password'
+      path: '/technician/reset-password'
+      fullPath: '/technician/reset-password'
+      preLoaderRoute: typeof TechnicianResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/technician/status': {
@@ -404,6 +444,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   AdminCategoriesRoute: AdminCategoriesRoute,
   AdminDashboardRoute: AdminDashboardRoute,
+  AdminProfileRoute: AdminProfileRoute,
   AdminTechniciansRoute: AdminTechniciansRoute,
   CustomerLoginRoute: CustomerLoginRoute,
   CustomerProfileRoute: CustomerProfileRoute,
@@ -411,6 +452,7 @@ const rootRouteChildren: RootRouteChildren = {
   TechnicianLoginRoute: TechnicianLoginRoute,
   TechnicianProfileRoute: TechnicianProfileRoute,
   TechnicianRegisterRoute: TechnicianRegisterRoute,
+  TechnicianResetPasswordRoute: TechnicianResetPasswordRoute,
   TechnicianStatusRoute: TechnicianStatusRoute,
   AdminCategoriesSubcategoriesRoute: AdminCategoriesSubcategoriesRoute,
   AdminTechniciansTechnicianIdRoute: AdminTechniciansTechnicianIdRoute,

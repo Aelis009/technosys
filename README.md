@@ -239,3 +239,18 @@ Loaders simplify your data fetching logic dramatically. Check out more informati
 You can learn more about all of the offerings from TanStack in the [TanStack documentation](https://tanstack.com).
 
 For TanStack Start specific documentation, visit [TanStack Start](https://tanstack.com/start).
+# Staff password reset email
+
+The shared staff sign-in page (`/technician/login`) offers **Forgot password?** to administrators and technicians. Reset codes use the existing Brevo SMTP relay:
+
+```dotenv
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_PORT=587
+SMTP_USER=your_brevo_smtp_login
+SMTP_PASS=your_brevo_smtp_key
+EMAIL_FROM=no-reply@your-verified-domain.example
+```
+
+Use a sender authorized in Brevo. SMTP requires TLS (STARTTLS on port 587, implicit TLS on port 465). The app sends only to the email stored on an active administrator or technician account; the request screen does not confirm whether an account exists. Codes last 10 minutes, with a 60-second resend cooldown and a limit of five requests per hour per address. Five incorrect submissions invalidate the current code. After verifying the code, staff have five minutes to set a password using a single-use reset token. A successful reset revokes all existing sessions; staff must sign in again. No database migration is required. In production, apply an additional edge rate limit to password recovery requests to limit abuse across addresses.
+
+If a code does not arrive, check the server for `[Staff password reset]`. Events from the same request share a `ref`. `request.skipped` gives the reason no SMTP attempt was made; `smtp.send_failed` records the SMTP error code, numeric status and command when available. `smtp.relay_accepted` records the status and relay queue ID when the provider supplies one. Acceptance is not a guarantee of inbox delivery: in Brevo’s transactional email logs, filter by the registered recipient and attempt time (or queue ID if available) and check the delivery, bounce, block or deferral reason. The app does not log the recipient, password, OTP, SMTP credentials, raw SMTP reply or reset token.

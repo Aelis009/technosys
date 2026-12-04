@@ -180,7 +180,6 @@ export function getAdminNavItems(pendingTechniciansCount?: number): NavItem[] {
 			id: "profile",
 			label: "Profile",
 			to: "/admin/profile",
-			comingSoon: true,
 		},
 	];
 }

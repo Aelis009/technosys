@@ -132,10 +132,22 @@ test("shared staff login, route guards, rate limit and logout", async (t) => {
 		if (index === 1 || index === 2)
 			assert.equal(login.result?.canAccessDashboard, index === 1);
 		const adminPage = await page("/admin/dashboard", login.cookie);
+		const adminHtml = await adminPage.text();
 		assert.equal(
-			(await adminPage.text()).includes("Technician applications at a glance."),
+			adminHtml.includes("Technician applications at a glance."),
 			index === 0 || index === 4,
 		);
+		const adminProfile = await page("/admin/profile", login.cookie);
+		const profileHtml = await adminProfile.text();
+		if (index === 0 || index === 4) {
+			assert.match(adminHtml, /href="\/admin\/profile"/);
+			assert.doesNotMatch(adminHtml, /<span>Logout<\/span><\/button>/);
+			assert.match(profileHtml, /aria-label="Administrator account"/);
+			assert.match(profileHtml, /<span>Logout<\/span><\/button>/);
+		} else {
+			assert.match(profileHtml, /You do not have permission/);
+			assert.doesNotMatch(profileHtml, /aria-label="Administrator account"/);
+		}
 		const techPage = await page("/technician/dashboard", login.cookie);
 		assert.equal(techPage.status === 307, index === 2 || index === 4);
 		if (index === 1 || index === 2) {
@@ -147,13 +159,23 @@ test("shared staff login, route guards, rate limit and logout", async (t) => {
 				assert.match(pageHtml, /No incoming requests/);
 				assert.doesNotMatch(pageHtml, /Service category/);
 				assert.doesNotMatch(pageHtml, /Application status/);
+				assert.match(pageHtml, /href="\/technician\/profile"/);
+				assert.doesNotMatch(pageHtml, /<span>Logout<\/span><\/button>/);
 				const profile = await page("/technician/profile", login.cookie);
 				assert.equal(profile.status, 200);
-				assert.match(await profile.text(), /Service category/);
+				const html = await profile.text();
+				assert.match(html, /Service category/);
+				assert.match(html, /<span>Logout<\/span><\/button>/);
 			} else {
-				assert.match(await status.text(), /pending/);
+				const statusHtml = await status.text();
+				assert.match(statusHtml, /pending/);
+				assert.match(statusHtml, /href="\/technician\/profile"/);
+				assert.doesNotMatch(statusHtml, /<span>Logout<\/span><\/button>/);
 				const profile = await page("/technician/profile", login.cookie);
-				assert.equal(profile.headers.get("location"), "/technician/status");
+				assert.equal(profile.status, 200);
+				const html = await profile.text();
+				assert.match(html, /<span>Logout<\/span><\/button>/);
+				assert.doesNotMatch(html, /Service category/);
 			}
 		}
 		let cookie = login.cookie;
@@ -190,6 +212,10 @@ test("shared staff login, route guards, rate limit and logout", async (t) => {
 		else assert.match(attempt.error.message, /Too many failed login attempts/);
 	}
 	assert.equal((await page("/login")).headers.get("location"), "/");
+	assert.equal(
+		(await page("/admin/profile")).headers.get("location"),
+		"/technician/login",
+	);
 	assert.equal(
 		(await page("/technician/status")).headers.get("location"),
 		"/technician/login",

@@ -19,7 +19,7 @@ interface DashboardShellProps {
 	onLogout?: () => void;
 	isLoggingOut?: boolean;
 	headerSlot?: ReactNode;
-	accountMenu?: ReactNode;
+	profileTo?: "/admin/profile" | "/technician/profile";
 	sidebarFooter?: ReactNode;
 	pageTitle?: string;
 	pageDescription?: string;
@@ -37,7 +37,7 @@ export function DashboardShell({
 	onLogout,
 	isLoggingOut = false,
 	headerSlot,
-	accountMenu,
+	profileTo,
 	sidebarFooter,
 	pageTitle,
 	pageDescription,
@@ -49,6 +49,32 @@ export function DashboardShell({
 	onLogout ??= logout.run;
 	isLoggingOut ||= logout.busy;
 	const mobileDrawerId = useId();
+	const showNavbarLogout = !profileTo;
+	const mobileMenuButton = (
+		<button
+			type="button"
+			onClick={() => setMobileDrawerOpen(true)}
+			aria-label={`Open ${portalTitle} menu`}
+			aria-controls={mobileDrawerId}
+			aria-expanded={mobileDrawerOpen}
+			className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 xl:hidden"
+		>
+			<svg
+				aria-hidden="true"
+				viewBox="0 0 24 24"
+				className="size-5"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2"
+			>
+				<path
+					strokeLinecap="round"
+					strokeLinejoin="round"
+					d="M4 6h16M4 12h16M4 18h16"
+				/>
+			</svg>
+		</button>
+	);
 
 	const userSummary = (
 		<div className="flex items-center gap-3">
@@ -74,29 +100,7 @@ export function DashboardShell({
 			<header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
 				<div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
 					<div className="flex items-center gap-3">
-						<button
-							type="button"
-							onClick={() => setMobileDrawerOpen(true)}
-							aria-label={`Open ${portalTitle} menu`}
-							aria-controls={mobileDrawerId}
-							aria-expanded={mobileDrawerOpen}
-							className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 xl:hidden cursor-pointer"
-						>
-							<svg
-								aria-hidden="true"
-								viewBox="0 0 24 24"
-								className="h-5 w-5"
-								fill="none"
-								stroke="currentColor"
-								strokeWidth="2"
-							>
-								<path
-									strokeLinecap="round"
-									strokeLinejoin="round"
-									d="M4 6h16M4 12h16M4 18h16"
-								/>
-							</svg>
-						</button>
+						{!profileTo ? mobileMenuButton : null}
 
 						<Link to={homeTo} className="rounded-lg">
 							<BrandLogo subtitle={portalSubtitle} />
@@ -113,16 +117,35 @@ export function DashboardShell({
 						</ul>
 					</nav>
 
-					<div className="flex items-center gap-3">
+					<div className="flex min-w-0 items-center gap-2 sm:gap-3">
 						{headerSlot}
 
 						{user.technicianStatus ? (
-							<div className="hidden sm:block">
+							<div
+								className={profileTo ? "hidden xl:block" : "hidden sm:block"}
+							>
 								<StatusBadge status={user.technicianStatus.activeStatus} />
 							</div>
 						) : null}
 
-						{accountMenu ?? (
+						{profileTo ? (
+							<Link
+								to={profileTo}
+								preload={false}
+								className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-50 sm:px-2"
+							>
+								<span className="hidden shrink-0 sm:inline-flex">
+									<UserAvatar
+										name={user.name}
+										imageUrl={user.profileImageUrl}
+										size="sm"
+									/>
+								</span>
+								<span className="max-w-36 truncate text-sm font-medium text-slate-700">
+									{user.name}
+								</span>
+							</Link>
+						) : (
 							<div className="hidden items-center gap-2.5 sm:flex">
 								<UserAvatar
 									name={user.name}
@@ -135,7 +158,8 @@ export function DashboardShell({
 							</div>
 						)}
 
-						{onLogout ? (
+						{profileTo ? mobileMenuButton : null}
+						{showNavbarLogout && onLogout ? (
 							<Button
 								variant="outline"
 								size="sm"
@@ -186,7 +210,7 @@ export function DashboardShell({
 				title={portalTitle}
 				headerContent={userSummary}
 				footerActions={
-					onLogout ? (
+					showNavbarLogout && onLogout ? (
 						<div className="space-y-3">
 							{sidebarFooter}
 							<Button

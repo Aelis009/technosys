@@ -75,7 +75,9 @@ export async function loginWithPassword(
 		return fail();
 	if (policy === "admin" || (policy === "either" && hasAdmin)) {
 		await measure("staff.clear-attempts", () => clearLoginAttempts(email));
-		await measure("staff.create-session", () => createSession(user.id));
+		await measure("staff.create-session", () =>
+			createSession(user.id, passwordHash),
+		);
 		return { role: "admin" as const };
 	}
 	const [profile] = await measure("staff.technician-profile", () =>
@@ -96,7 +98,9 @@ export async function loginWithPassword(
 				: "Technician profile not found. Please contact support.",
 		);
 	await measure("staff.clear-attempts", () => clearLoginAttempts(email));
-	await measure("staff.create-session", () => createSession(user.id));
+	await measure("staff.create-session", () =>
+		createSession(user.id, passwordHash),
+	);
 	return {
 		role: "technician" as const,
 		technicianStatus: profile,

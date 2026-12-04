@@ -2,13 +2,10 @@ import type { ReactNode } from "react";
 import { getTechnicianHome } from "#/features/auth/staffHome";
 import { DashboardShell } from "./DashboardShell";
 import { getTechnicianNavItems, type LayoutUser } from "./navigation";
-import { TechnicianAccountMenu } from "./TechnicianAccountMenu";
 
 interface TechnicianLayoutProps {
 	user: LayoutUser;
 	coinBalance?: number | null;
-	onLogout?: () => void;
-	isLoggingOut?: boolean;
 	pageTitle?: string;
 	pageDescription?: string;
 	pageActions?: ReactNode;
@@ -18,8 +15,6 @@ interface TechnicianLayoutProps {
 export function TechnicianLayout({
 	user,
 	coinBalance,
-	onLogout,
-	isLoggingOut = false,
 	pageTitle,
 	pageDescription,
 	pageActions,
@@ -47,14 +42,8 @@ export function TechnicianLayout({
 			navLabel="Technician"
 			navItems={getTechnicianNavItems(user)}
 			user={user}
-			onLogout={onLogout}
-			isLoggingOut={isLoggingOut}
+			profileTo="/technician/profile"
 			headerSlot={coinBalance != null ? coinBadge : undefined}
-			accountMenu={
-				homeTo === "/technician/dashboard" ? (
-					<TechnicianAccountMenu user={user} />
-				) : undefined
-			}
 			pageTitle={pageTitle}
 			pageDescription={pageDescription}
 			pageActions={pageActions}

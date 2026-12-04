@@ -1,4 +1,4 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { type FormEvent, useState } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
@@ -42,7 +42,7 @@ function Login() {
 	return (
 		<PublicLayout>
 			<AuthPageCard
-				title="Technician login"
+				title="Staff login"
 				description="Sign in with your email and password."
 			>
 				<form onSubmit={submit} className="space-y-5">
@@ -66,6 +66,15 @@ function Login() {
 							onChange={(event) => setPassword(event.target.value)}
 						/>
 					</FormField>
+					<div className="text-right">
+						<Link
+							to="/technician/reset-password"
+							preload={false}
+							className="text-sm font-semibold text-brand-700 underline"
+						>
+							Forgot password?
+						</Link>
+					</div>
 					{error ? <p role="alert">{error}</p> : null}
 					<Button type="submit" fullWidth isLoading={busy}>
 						Login

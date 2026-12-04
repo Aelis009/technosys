@@ -12,7 +12,6 @@ import {
 import { Modal } from "#/components/ui/Modal";
 import { Pagination } from "#/components/ui/Pagination";
 import { StatusBadge } from "#/components/ui/StatusBadge";
-import { useLogout } from "#/features/auth/useLogout";
 import type { getAdminCategories } from "#/server/features/service-categories/admin-list";
 import {
 	type CategoryKind,
@@ -46,7 +45,6 @@ export function CategoryAdminPage({
 	onSearch,
 }: CategoryAdminPageProps) {
 	const router = useRouter();
-	const logout = useLogout();
 	const [editor, setEditor] = useState<Editor | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
@@ -118,8 +116,6 @@ export function CategoryAdminPage({
 	return (
 		<AdminLayout
 			user={result.user}
-			onLogout={logout.run}
-			isLoggingOut={logout.busy}
 			pageTitle={title}
 			pageDescription={
 				sub
@@ -135,11 +131,6 @@ export function CategoryAdminPage({
 				</Button>
 			}
 		>
-			{logout.error && (
-				<p className="text-sm text-rose-700" role="alert">
-					{logout.error}
-				</p>
-			)}
 			{notice && (
 				<output className="block text-sm text-emerald-700">{notice}</output>
 			)}
