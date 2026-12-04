@@ -12,20 +12,25 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AdminCategoriesRouteImport } from './routes/admin.categories'
+import { Route as AdminCustomersRouteImport } from './routes/admin.customers'
 import { Route as AdminDashboardRouteImport } from './routes/admin.dashboard'
 import { Route as AdminProfileRouteImport } from './routes/admin.profile'
+import { Route as AdminSubscriptionsRouteImport } from './routes/admin.subscriptions'
 import { Route as AdminTechniciansRouteImport } from './routes/admin.technicians'
 import { Route as CustomerLoginRouteImport } from './routes/customer.login'
 import { Route as CustomerProfileRouteImport } from './routes/customer.profile'
+import { Route as TechnicianAvailabilityRouteImport } from './routes/technician.availability'
 import { Route as TechnicianDashboardRouteImport } from './routes/technician.dashboard'
 import { Route as TechnicianLoginRouteImport } from './routes/technician.login'
 import { Route as TechnicianProfileRouteImport } from './routes/technician.profile'
 import { Route as TechnicianRegisterRouteImport } from './routes/technician.register'
 import { Route as TechnicianResetPasswordRouteImport } from './routes/technician.reset-password'
 import { Route as TechnicianStatusRouteImport } from './routes/technician.status'
+import { Route as TechnicianSubscriptionRouteImport } from './routes/technician.subscription'
 import { Route as AdminCategoriesSubcategoriesRouteImport } from './routes/admin.categories_.subcategories'
 import { Route as AdminTechniciansTechnicianIdRouteImport } from './routes/admin.technicians_.$technicianId'
 import { Route as ApiAdminCategoriesRouteImport } from './routes/api.admin.categories'
+import { Route as ApiRazorpaySubscriptionWebhookRouteImport } from './routes/api.razorpay.subscription-webhook'
 import { Route as ApiTechnicianRegisterRouteImport } from './routes/api.technician.register'
 import { Route as ApiAdminTechnicianDocumentsDocumentIdRouteImport } from './routes/api.admin.technician-documents.$documentId'
 import { Route as ApiTechnicianProfilePhotoTechnicianIdRouteImport } from './routes/api.technician.profile-photo.$technicianId'
@@ -45,6 +50,11 @@ const AdminCategoriesRoute = AdminCategoriesRouteImport.update({
   path: '/admin/categories',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminCustomersRoute = AdminCustomersRouteImport.update({
+  id: '/admin/customers',
+  path: '/admin/customers',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminDashboardRoute = AdminDashboardRouteImport.update({
   id: '/admin/dashboard',
   path: '/admin/dashboard',
@@ -53,6 +63,11 @@ const AdminDashboardRoute = AdminDashboardRouteImport.update({
 const AdminProfileRoute = AdminProfileRouteImport.update({
   id: '/admin/profile',
   path: '/admin/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminSubscriptionsRoute = AdminSubscriptionsRouteImport.update({
+  id: '/admin/subscriptions',
+  path: '/admin/subscriptions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminTechniciansRoute = AdminTechniciansRouteImport.update({
@@ -68,6 +83,11 @@ const CustomerLoginRoute = CustomerLoginRouteImport.update({
 const CustomerProfileRoute = CustomerProfileRouteImport.update({
   id: '/customer/profile',
   path: '/customer/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TechnicianAvailabilityRoute = TechnicianAvailabilityRouteImport.update({
+  id: '/technician/availability',
+  path: '/technician/availability',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TechnicianDashboardRoute = TechnicianDashboardRouteImport.update({
@@ -100,6 +120,11 @@ const TechnicianStatusRoute = TechnicianStatusRouteImport.update({
   path: '/technician/status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TechnicianSubscriptionRoute = TechnicianSubscriptionRouteImport.update({
+  id: '/technician/subscription',
+  path: '/technician/subscription',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminCategoriesSubcategoriesRoute =
   AdminCategoriesSubcategoriesRouteImport.update({
     id: '/admin/categories_/subcategories',
@@ -117,6 +142,12 @@ const ApiAdminCategoriesRoute = ApiAdminCategoriesRouteImport.update({
   path: '/api/admin/categories',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRazorpaySubscriptionWebhookRoute =
+  ApiRazorpaySubscriptionWebhookRouteImport.update({
+    id: '/api/razorpay/subscription-webhook',
+    path: '/api/razorpay/subscription-webhook',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiTechnicianRegisterRoute = ApiTechnicianRegisterRouteImport.update({
   id: '/api/technician/register',
   path: '/api/technician/register',
@@ -139,20 +170,25 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/customers': typeof AdminCustomersRoute
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/profile': typeof AdminProfileRoute
+  '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/admin/technicians': typeof AdminTechniciansRoute
   '/customer/login': typeof CustomerLoginRoute
   '/customer/profile': typeof CustomerProfileRoute
+  '/technician/availability': typeof TechnicianAvailabilityRoute
   '/technician/dashboard': typeof TechnicianDashboardRoute
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
   '/technician/register': typeof TechnicianRegisterRoute
   '/technician/reset-password': typeof TechnicianResetPasswordRoute
   '/technician/status': typeof TechnicianStatusRoute
+  '/technician/subscription': typeof TechnicianSubscriptionRoute
   '/admin/categories/subcategories': typeof AdminCategoriesSubcategoriesRoute
   '/admin/technicians/$technicianId': typeof AdminTechniciansTechnicianIdRoute
   '/api/admin/categories': typeof ApiAdminCategoriesRoute
+  '/api/razorpay/subscription-webhook': typeof ApiRazorpaySubscriptionWebhookRoute
   '/api/technician/register': typeof ApiTechnicianRegisterRoute
   '/api/admin/technician-documents/$documentId': typeof ApiAdminTechnicianDocumentsDocumentIdRoute
   '/api/technician/profile-photo/$technicianId': typeof ApiTechnicianProfilePhotoTechnicianIdRoute
@@ -161,20 +197,25 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/customers': typeof AdminCustomersRoute
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/profile': typeof AdminProfileRoute
+  '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/admin/technicians': typeof AdminTechniciansRoute
   '/customer/login': typeof CustomerLoginRoute
   '/customer/profile': typeof CustomerProfileRoute
+  '/technician/availability': typeof TechnicianAvailabilityRoute
   '/technician/dashboard': typeof TechnicianDashboardRoute
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
   '/technician/register': typeof TechnicianRegisterRoute
   '/technician/reset-password': typeof TechnicianResetPasswordRoute
   '/technician/status': typeof TechnicianStatusRoute
+  '/technician/subscription': typeof TechnicianSubscriptionRoute
   '/admin/categories/subcategories': typeof AdminCategoriesSubcategoriesRoute
   '/admin/technicians/$technicianId': typeof AdminTechniciansTechnicianIdRoute
   '/api/admin/categories': typeof ApiAdminCategoriesRoute
+  '/api/razorpay/subscription-webhook': typeof ApiRazorpaySubscriptionWebhookRoute
   '/api/technician/register': typeof ApiTechnicianRegisterRoute
   '/api/admin/technician-documents/$documentId': typeof ApiAdminTechnicianDocumentsDocumentIdRoute
   '/api/technician/profile-photo/$technicianId': typeof ApiTechnicianProfilePhotoTechnicianIdRoute
@@ -184,20 +225,25 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/customers': typeof AdminCustomersRoute
   '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/profile': typeof AdminProfileRoute
+  '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/admin/technicians': typeof AdminTechniciansRoute
   '/customer/login': typeof CustomerLoginRoute
   '/customer/profile': typeof CustomerProfileRoute
+  '/technician/availability': typeof TechnicianAvailabilityRoute
   '/technician/dashboard': typeof TechnicianDashboardRoute
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
   '/technician/register': typeof TechnicianRegisterRoute
   '/technician/reset-password': typeof TechnicianResetPasswordRoute
   '/technician/status': typeof TechnicianStatusRoute
+  '/technician/subscription': typeof TechnicianSubscriptionRoute
   '/admin/categories_/subcategories': typeof AdminCategoriesSubcategoriesRoute
   '/admin/technicians_/$technicianId': typeof AdminTechniciansTechnicianIdRoute
   '/api/admin/categories': typeof ApiAdminCategoriesRoute
+  '/api/razorpay/subscription-webhook': typeof ApiRazorpaySubscriptionWebhookRoute
   '/api/technician/register': typeof ApiTechnicianRegisterRoute
   '/api/admin/technician-documents/$documentId': typeof ApiAdminTechnicianDocumentsDocumentIdRoute
   '/api/technician/profile-photo/$technicianId': typeof ApiTechnicianProfilePhotoTechnicianIdRoute
@@ -208,20 +254,25 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/admin/categories'
+    | '/admin/customers'
     | '/admin/dashboard'
     | '/admin/profile'
+    | '/admin/subscriptions'
     | '/admin/technicians'
     | '/customer/login'
     | '/customer/profile'
+    | '/technician/availability'
     | '/technician/dashboard'
     | '/technician/login'
     | '/technician/profile'
     | '/technician/register'
     | '/technician/reset-password'
     | '/technician/status'
+    | '/technician/subscription'
     | '/admin/categories/subcategories'
     | '/admin/technicians/$technicianId'
     | '/api/admin/categories'
+    | '/api/razorpay/subscription-webhook'
     | '/api/technician/register'
     | '/api/admin/technician-documents/$documentId'
     | '/api/technician/profile-photo/$technicianId'
@@ -230,20 +281,25 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/admin/categories'
+    | '/admin/customers'
     | '/admin/dashboard'
     | '/admin/profile'
+    | '/admin/subscriptions'
     | '/admin/technicians'
     | '/customer/login'
     | '/customer/profile'
+    | '/technician/availability'
     | '/technician/dashboard'
     | '/technician/login'
     | '/technician/profile'
     | '/technician/register'
     | '/technician/reset-password'
     | '/technician/status'
+    | '/technician/subscription'
     | '/admin/categories/subcategories'
     | '/admin/technicians/$technicianId'
     | '/api/admin/categories'
+    | '/api/razorpay/subscription-webhook'
     | '/api/technician/register'
     | '/api/admin/technician-documents/$documentId'
     | '/api/technician/profile-photo/$technicianId'
@@ -252,20 +308,25 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/admin/categories'
+    | '/admin/customers'
     | '/admin/dashboard'
     | '/admin/profile'
+    | '/admin/subscriptions'
     | '/admin/technicians'
     | '/customer/login'
     | '/customer/profile'
+    | '/technician/availability'
     | '/technician/dashboard'
     | '/technician/login'
     | '/technician/profile'
     | '/technician/register'
     | '/technician/reset-password'
     | '/technician/status'
+    | '/technician/subscription'
     | '/admin/categories_/subcategories'
     | '/admin/technicians_/$technicianId'
     | '/api/admin/categories'
+    | '/api/razorpay/subscription-webhook'
     | '/api/technician/register'
     | '/api/admin/technician-documents/$documentId'
     | '/api/technician/profile-photo/$technicianId'
@@ -275,20 +336,25 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
   AdminCategoriesRoute: typeof AdminCategoriesRoute
+  AdminCustomersRoute: typeof AdminCustomersRoute
   AdminDashboardRoute: typeof AdminDashboardRoute
   AdminProfileRoute: typeof AdminProfileRoute
+  AdminSubscriptionsRoute: typeof AdminSubscriptionsRoute
   AdminTechniciansRoute: typeof AdminTechniciansRoute
   CustomerLoginRoute: typeof CustomerLoginRoute
   CustomerProfileRoute: typeof CustomerProfileRoute
+  TechnicianAvailabilityRoute: typeof TechnicianAvailabilityRoute
   TechnicianDashboardRoute: typeof TechnicianDashboardRoute
   TechnicianLoginRoute: typeof TechnicianLoginRoute
   TechnicianProfileRoute: typeof TechnicianProfileRoute
   TechnicianRegisterRoute: typeof TechnicianRegisterRoute
   TechnicianResetPasswordRoute: typeof TechnicianResetPasswordRoute
   TechnicianStatusRoute: typeof TechnicianStatusRoute
+  TechnicianSubscriptionRoute: typeof TechnicianSubscriptionRoute
   AdminCategoriesSubcategoriesRoute: typeof AdminCategoriesSubcategoriesRoute
   AdminTechniciansTechnicianIdRoute: typeof AdminTechniciansTechnicianIdRoute
   ApiAdminCategoriesRoute: typeof ApiAdminCategoriesRoute
+  ApiRazorpaySubscriptionWebhookRoute: typeof ApiRazorpaySubscriptionWebhookRoute
   ApiTechnicianRegisterRoute: typeof ApiTechnicianRegisterRoute
   ApiAdminTechnicianDocumentsDocumentIdRoute: typeof ApiAdminTechnicianDocumentsDocumentIdRoute
   ApiTechnicianProfilePhotoTechnicianIdRoute: typeof ApiTechnicianProfilePhotoTechnicianIdRoute
@@ -317,6 +383,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminCategoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/customers': {
+      id: '/admin/customers'
+      path: '/admin/customers'
+      fullPath: '/admin/customers'
+      preLoaderRoute: typeof AdminCustomersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/dashboard': {
       id: '/admin/dashboard'
       path: '/admin/dashboard'
@@ -329,6 +402,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/profile'
       fullPath: '/admin/profile'
       preLoaderRoute: typeof AdminProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/subscriptions': {
+      id: '/admin/subscriptions'
+      path: '/admin/subscriptions'
+      fullPath: '/admin/subscriptions'
+      preLoaderRoute: typeof AdminSubscriptionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/technicians': {
@@ -350,6 +430,13 @@ declare module '@tanstack/react-router' {
       path: '/customer/profile'
       fullPath: '/customer/profile'
       preLoaderRoute: typeof CustomerProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/technician/availability': {
+      id: '/technician/availability'
+      path: '/technician/availability'
+      fullPath: '/technician/availability'
+      preLoaderRoute: typeof TechnicianAvailabilityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/technician/dashboard': {
@@ -394,6 +481,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TechnicianStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/technician/subscription': {
+      id: '/technician/subscription'
+      path: '/technician/subscription'
+      fullPath: '/technician/subscription'
+      preLoaderRoute: typeof TechnicianSubscriptionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/categories_/subcategories': {
       id: '/admin/categories_/subcategories'
       path: '/admin/categories/subcategories'
@@ -413,6 +507,13 @@ declare module '@tanstack/react-router' {
       path: '/api/admin/categories'
       fullPath: '/api/admin/categories'
       preLoaderRoute: typeof ApiAdminCategoriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/razorpay/subscription-webhook': {
+      id: '/api/razorpay/subscription-webhook'
+      path: '/api/razorpay/subscription-webhook'
+      fullPath: '/api/razorpay/subscription-webhook'
+      preLoaderRoute: typeof ApiRazorpaySubscriptionWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/technician/register': {
@@ -443,20 +544,25 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
   AdminCategoriesRoute: AdminCategoriesRoute,
+  AdminCustomersRoute: AdminCustomersRoute,
   AdminDashboardRoute: AdminDashboardRoute,
   AdminProfileRoute: AdminProfileRoute,
+  AdminSubscriptionsRoute: AdminSubscriptionsRoute,
   AdminTechniciansRoute: AdminTechniciansRoute,
   CustomerLoginRoute: CustomerLoginRoute,
   CustomerProfileRoute: CustomerProfileRoute,
+  TechnicianAvailabilityRoute: TechnicianAvailabilityRoute,
   TechnicianDashboardRoute: TechnicianDashboardRoute,
   TechnicianLoginRoute: TechnicianLoginRoute,
   TechnicianProfileRoute: TechnicianProfileRoute,
   TechnicianRegisterRoute: TechnicianRegisterRoute,
   TechnicianResetPasswordRoute: TechnicianResetPasswordRoute,
   TechnicianStatusRoute: TechnicianStatusRoute,
+  TechnicianSubscriptionRoute: TechnicianSubscriptionRoute,
   AdminCategoriesSubcategoriesRoute: AdminCategoriesSubcategoriesRoute,
   AdminTechniciansTechnicianIdRoute: AdminTechniciansTechnicianIdRoute,
   ApiAdminCategoriesRoute: ApiAdminCategoriesRoute,
+  ApiRazorpaySubscriptionWebhookRoute: ApiRazorpaySubscriptionWebhookRoute,
   ApiTechnicianRegisterRoute: ApiTechnicianRegisterRoute,
   ApiAdminTechnicianDocumentsDocumentIdRoute:
     ApiAdminTechnicianDocumentsDocumentIdRoute,

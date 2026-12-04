@@ -1,0 +1,244 @@
+import { randomUUID } from "node:crypto";
+import { and, asc, count, desc, eq, gt, ilike, isNull, sql } from "drizzle-orm";
+import type { z } from "zod";
+import { db } from "../../../db/index.ts";
+import {
+	subscriptionPackages as packages,
+	subscriptionPurchases as purchases,
+	technicianWallets as wallets,
+} from "../../../db/schema.ts";
+import {
+	historyPageSize,
+	type packageInput,
+	packagePageSize,
+	type packageSearch,
+} from "./model.ts";
+import {
+	type GatewayPayment,
+	matchesCapturedPayment,
+} from "./razorpay.server.ts";
+
+export async function listPackages({
+	q,
+	status,
+	page = 1,
+}: z.infer<typeof packageSearch>) {
+	const filter = and(
+		status ? eq(packages.isActive, status === "active") : undefined,
+		q ? ilike(packages.name, `%${q.replace(/[\\%_]/g, "\\$&")}%`) : undefined,
+	);
+	const [summary, filtered] = await Promise.all([
+		db
+			.select({
+				total: count(),
+				active:
+					sql<number>`count(*) filter (where ${packages.isActive})`.mapWith(
+						Number,
+					),
+			})
+			.from(packages),
+		db.select({ total: count() }).from(packages).where(filter),
+	]);
+	const totalPages = Math.max(
+		1,
+		Math.ceil(filtered[0].total / packagePageSize),
+	);
+	const currentPage = Math.min(page, totalPages);
+	const items = await db
+		.select()
+		.from(packages)
+		.where(filter)
+		.orderBy(asc(packages.pricePaise), asc(packages.id))
+		.limit(packagePageSize)
+		.offset((currentPage - 1) * packagePageSize);
+	return {
+		items,
+		...summary[0],
+		totalItems: filtered[0].total,
+		page: currentPage,
+	};
+}
+
+export async function savePackage({
+	id,
+	price,
+	...fields
+}: z.infer<typeof packageInput>) {
+	const values = { ...fields, pricePaise: price, updatedAt: new Date() };
+	if (!id) {
+		await db.insert(packages).values(values);
+		return true;
+	}
+	return !!(
+		await db
+			.update(packages)
+			.set(values)
+			.where(eq(packages.id, id))
+			.returning({ id: packages.id })
+	).length;
+}
+
+export async function setPackageStatus(id: string, isActive: boolean) {
+	return !!(
+		await db
+			.update(packages)
+			.set({ isActive, updatedAt: new Date() })
+			.where(eq(packages.id, id))
+			.returning({ id: packages.id })
+	).length;
+}
+
+export async function readTechnicianSubscriptions(
+	technicianId: string,
+	page: number,
+) {
+	const [plans, wallet, counts] = await Promise.all([
+		db
+			.select()
+			.from(packages)
+			.where(eq(packages.isActive, true))
+			.orderBy(asc(packages.pricePaise), asc(packages.id)),
+		db
+			.select({ balance: wallets.balance })
+			.from(wallets)
+			.where(eq(wallets.technicianId, technicianId)),
+		db
+			.select({
+				total: count(),
+				paid: sql<number>`count(${purchases.paidAt})`.mapWith(Number),
+			})
+			.from(purchases)
+			.where(eq(purchases.technicianId, technicianId)),
+	]);
+	const totalPages = Math.max(1, Math.ceil(counts[0].total / historyPageSize));
+	const currentPage = Math.min(page, totalPages);
+	const history = await db
+		.select({
+			id: purchases.id,
+			name: purchases.packageName,
+			amount: purchases.pricePaise,
+			coins: purchases.coins,
+			createdAt: purchases.createdAt,
+			paidAt: purchases.paidAt,
+		})
+		.from(purchases)
+		.where(eq(purchases.technicianId, technicianId))
+		.orderBy(desc(purchases.createdAt), desc(purchases.id))
+		.limit(historyPageSize)
+		.offset((currentPage - 1) * historyPageSize);
+	return {
+		plans,
+		history,
+		...counts[0],
+		balance: wallet[0]?.balance ?? "0.00",
+		totalPages,
+		page: currentPage,
+	};
+}
+
+export function startPurchase(
+	technicianId: string,
+	packageId: string,
+	createOrder: (amount: number, receipt: string) => Promise<string>,
+) {
+	return db.transaction(async (tx) => {
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtextextended(${`purchase:${technicianId}:${packageId}`}, 0))`,
+		);
+		const [plan] = await tx
+			.select()
+			.from(packages)
+			.where(and(eq(packages.id, packageId), eq(packages.isActive, true)));
+		if (!plan) return null;
+		const [pending] = await tx
+			.select()
+			.from(purchases)
+			.where(
+				and(
+					eq(purchases.technicianId, technicianId),
+					eq(purchases.packageId, plan.id),
+					isNull(purchases.paidAt),
+					eq(purchases.pricePaise, plan.pricePaise),
+					eq(purchases.coins, plan.coins),
+					eq(purchases.packageName, plan.name),
+					gt(purchases.createdAt, new Date(Date.now() - 15 * 60_000)),
+				),
+			)
+			.orderBy(desc(purchases.createdAt))
+			.limit(1);
+		if (pending) return pending;
+		const id = randomUUID();
+		const providerOrderId = await createOrder(plan.pricePaise, id);
+		const [order] = await tx
+			.insert(purchases)
+			.values({
+				id,
+				technicianId,
+				packageId,
+				providerOrderId,
+				packageName: plan.name,
+				pricePaise: plan.pricePaise,
+				coins: plan.coins,
+			})
+			.returning();
+		return order;
+	});
+}
+
+export async function getOwnedPurchase(technicianId: string, orderId: string) {
+	const [order] = await db
+		.select()
+		.from(purchases)
+		.where(
+			and(
+				eq(purchases.technicianId, technicianId),
+				eq(purchases.providerOrderId, orderId),
+			),
+		);
+	return order;
+}
+
+export async function applyCapturedPayment(
+	payment: GatewayPayment,
+	technicianId?: string,
+	database: Pick<typeof db, "transaction"> = db,
+) {
+	return database.transaction(async (tx) => {
+		const [order] = await tx
+			.select()
+			.from(purchases)
+			.where(
+				and(
+					eq(purchases.providerOrderId, payment.order_id),
+					technicianId ? eq(purchases.technicianId, technicianId) : undefined,
+				),
+			)
+			.for("update");
+		if (!order) return "unknown" as const;
+		if (!matchesCapturedPayment(order, payment)) return "invalid" as const;
+		if (order.providerPaymentId)
+			return order.providerPaymentId === payment.id
+				? ("paid" as const)
+				: ("invalid" as const);
+		const now = new Date();
+		await tx
+			.update(purchases)
+			.set({ providerPaymentId: payment.id, paidAt: now })
+			.where(eq(purchases.id, order.id));
+		await tx
+			.insert(wallets)
+			.values({
+				technicianId: order.technicianId,
+				balance: order.coins,
+				updatedAt: now,
+			})
+			.onConflictDoUpdate({
+				target: wallets.technicianId,
+				set: {
+					balance: sql`${wallets.balance} + ${order.coins}::numeric`,
+					updatedAt: now,
+				},
+			});
+		return "paid" as const;
+	});
+}

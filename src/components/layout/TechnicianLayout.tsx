@@ -5,7 +5,7 @@ import { getTechnicianNavItems, type LayoutUser } from "./navigation";
 
 interface TechnicianLayoutProps {
 	user: LayoutUser;
-	coinBalance?: number | null;
+	coinBalance?: string | number | null;
 	pageTitle?: string;
 	pageDescription?: string;
 	pageActions?: ReactNode;

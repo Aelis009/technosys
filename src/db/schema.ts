@@ -3,11 +3,14 @@ import {
 	boolean,
 	check,
 	date,
+	foreignKey,
 	index,
 	integer,
 	numeric,
 	pgEnum,
 	pgTable,
+	primaryKey,
+	smallint,
 	text,
 	timestamp,
 	uniqueIndex,
@@ -141,6 +144,30 @@ export const technicianProfiles = pgTable(
 			table.verificationStatus,
 		),
 		index("technician_profiles_approved_by_idx").on(table.approvedBy),
+	],
+);
+
+export const technicianAvailabilitySlots = pgTable(
+	"technician_availability_slots",
+	{
+		technicianId: uuid("technician_id").notNull(),
+		date: date("availability_date", { mode: "string" }).notNull(),
+		startHour: smallint("start_hour").notNull(),
+	},
+	(table) => [
+		primaryKey({
+			name: "technician_availability_owner_date_hour_pk",
+			columns: [table.technicianId, table.date, table.startHour],
+		}),
+		foreignKey({
+			name: "technician_availability_profile_fk",
+			columns: [table.technicianId],
+			foreignColumns: [technicianProfiles.id],
+		}).onDelete("cascade"),
+		check(
+			"technician_availability_start_hour_check",
+			sql`${table.startHour} BETWEEN 8 AND 19`,
+		),
 	],
 );
 
@@ -358,6 +385,79 @@ export const subServiceCategories = pgTable(
 		check(
 			"sub_service_categories_coins_nonnegative_check",
 			sql`${table.coinsRequired} >= 0`,
+		),
+	],
+);
+
+export const subscriptionPackages = pgTable(
+	"subscription_packages",
+	{
+		id: id(),
+		name: varchar("name", { length: 100 }).notNull(),
+		description: varchar("description", { length: 500 }).notNull(),
+		pricePaise: integer("price_paise").notNull(),
+		coins: numeric("coins", { precision: 12, scale: 2 }).notNull(),
+		isActive: boolean("is_active").default(true).notNull(),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("subscription_packages_name_unique").on(
+			sql`lower(${table.name})`,
+		),
+		check("subscription_packages_price_check", sql`${table.pricePaise} >= 100`),
+		check("subscription_packages_coins_check", sql`${table.coins} > 0`),
+	],
+);
+
+export const technicianWallets = pgTable(
+	"technician_wallets",
+	{
+		technicianId: uuid("technician_id")
+			.primaryKey()
+			.references(() => technicianProfiles.id, { onDelete: "restrict" }),
+		balance: numeric("balance", { precision: 16, scale: 2 })
+			.default("0.00")
+			.notNull(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		check("technician_wallets_balance_check", sql`${table.balance} >= 0`),
+	],
+);
+
+export const subscriptionPurchases = pgTable(
+	"subscription_purchases",
+	{
+		id: id(),
+		technicianId: uuid("technician_id")
+			.notNull()
+			.references(() => technicianProfiles.id, { onDelete: "restrict" }),
+		packageId: uuid("package_id")
+			.notNull()
+			.references(() => subscriptionPackages.id, { onDelete: "restrict" }),
+		packageName: varchar("package_name", { length: 100 }).notNull(),
+		pricePaise: integer("price_paise").notNull(),
+		coins: numeric("coins", { precision: 12, scale: 2 }).notNull(),
+		providerOrderId: varchar("provider_order_id", { length: 64 })
+			.notNull()
+			.unique(),
+		providerPaymentId: varchar("provider_payment_id", { length: 64 }).unique(),
+		paidAt: timestamp("paid_at", { withTimezone: true, mode: "date" }),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		index("subscription_purchases_technician_date_idx").on(
+			table.technicianId,
+			table.createdAt,
+		),
+		check(
+			"subscription_purchases_amount_check",
+			sql`${table.pricePaise} >= 100 and ${table.coins} > 0`,
+		),
+		check(
+			"subscription_purchases_payment_check",
+			sql`(${table.providerPaymentId} is null) = (${table.paidAt} is null)`,
 		),
 	],
 );

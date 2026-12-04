@@ -36,6 +36,20 @@
       "when": 1795782026450,
       "tag": "0004_fractional_subcategory_coins",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796366466371,
+      "tag": "0005_technician_availability",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796368664917,
+      "tag": "0006_technician_subscription_packages",
+      "breakpoints": true
     }
   ]
 }

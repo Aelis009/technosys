@@ -93,7 +93,6 @@ export function getTechnicianNavItems(user: LayoutUser): NavItem[] {
 			id: "availability",
 			label: "Availability",
 			to: "/technician/availability",
-			comingSoon: true,
 		},
 		{
 			id: "bookings",
@@ -105,7 +104,6 @@ export function getTechnicianNavItems(user: LayoutUser): NavItem[] {
 			id: "subscription",
 			label: "Subscription",
 			to: "/technician/subscription",
-			comingSoon: true,
 		},
 		{
 			id: "feedback",
@@ -143,7 +141,6 @@ export function getAdminNavItems(pendingTechniciansCount?: number): NavItem[] {
 			id: "customers",
 			label: "Customers",
 			to: "/admin/customers",
-			comingSoon: true,
 		},
 		{
 			id: "categories",
@@ -168,7 +165,6 @@ export function getAdminNavItems(pendingTechniciansCount?: number): NavItem[] {
 			id: "subscriptions",
 			label: "Subscriptions",
 			to: "/admin/subscriptions",
-			comingSoon: true,
 		},
 		{
 			id: "feedback",

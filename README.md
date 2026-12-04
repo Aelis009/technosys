@@ -46,6 +46,23 @@ After applying the Drizzle migrations, run `npm run db:seed` to insert the `admi
 
 Sub-service records are not seeded yet because their prices, durations, and coin requirements have not been defined. Technician registration uses main service categories only.
 
+## Technician Availability
+
+Approved, active technicians can save their own date-specific availability at
+`/technician/availability`. Slots run hourly from 08:00–09:00 through
+19:00–20:00 in Asia/Kolkata. Past dates are rejected, and today's already-started
+slots cannot be newly added. Existing slots can still be kept or removed today.
+The `Booked` legend is reserved for future booking integration; real booking
+status and booked-slot locking are deferred until booking records exist.
+
+## Technician subscription packages
+
+Admins can add, edit, and activate one-time INR coin packages at `/admin/subscriptions`. Approved active technicians can browse active plans, see their balance, and view purchase history at `/technician/subscription`. Editing or deactivating a package does not change the price or coin amount on an existing order.
+
+Apply the Drizzle migrations with `npm run db:migrate`. For checkout, set `RAZORPAY_KEY_ID` (`rzp_test_…`), `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` on the server. Configure Razorpay Test Mode for automatic capture and register `payment.captured` at `https://<your-public-test-host>/api/razorpay/subscription-webhook` with the same webhook secret. Razorpay cannot deliver webhooks to localhost directly. Live Razorpay keys are intentionally rejected.
+
+The signed webhook can settle an order if the browser closes before confirmation. Only a matching captured INR payment credits the wallet, at most once per order. An unfinished checkout stays unconfirmed; it does not credit coins. Booking deductions, refunds, invoices and recurring billing are not part of this test-mode implementation.
+
 ## Authentication Foundations
 
 Server-side authentication helpers are in `src/server/auth`. Passwords use scrypt hashes; sessions use random opaque tokens stored in the database only as SHA-256 hashes and are issued in `HttpOnly`, `SameSite=Lax` cookies (also `Secure` in production). Use `requireAuthenticatedUser` or `requireRole` inside protected server handlers, and apply `csrfMiddleware` to mutating server functions. Route visibility is not an authorization boundary.
