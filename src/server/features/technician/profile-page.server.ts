@@ -16,12 +16,16 @@ export async function readProfile(owner: { user: AuthenticatedUser; profile: { i
 	const [address] = await db.select({
 		addressLine: addresses.addressLine, area: addresses.area, city: addresses.city,
 		state: addresses.state, pincode: addresses.pincode,
+		latitude: addresses.latitude, longitude: addresses.longitude,
 	}).from(addresses).where(and(eq(addresses.userId, owner.user.id), eq(addresses.isDefault, true))).limit(1);
 	return {
 		name: owner.user.name ?? "", email: owner.user.email ?? "", mobile: owner.user.mobile ?? "",
 		gender: details?.gender ?? "", dateOfBirth: details?.dateOfBirth ?? "",
 		addressLine: address?.addressLine ?? "", area: address?.area ?? "", city: address?.city ?? "",
 		state: address?.state ?? "", pincode: address?.pincode ?? "",
+		pin: address?.latitude != null && address.longitude != null
+			? { lat: Number(address.latitude), lon: Number(address.longitude) }
+			: null,
 	};
 }
 

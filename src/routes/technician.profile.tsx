@@ -21,12 +21,14 @@ import { Modal } from "#/components/ui/Modal";
 import { Toast } from "#/components/ui/Toast";
 import { UserAvatar } from "#/components/ui/UserAvatar";
 import { useToast } from "#/components/ui/useToast";
+import { AddressMapPicker, type AddressPin } from "#/features/auth/AddressMapPicker";
 import { useLogout } from "#/features/auth/useLogout";
 import { BankEditor } from "#/features/technician/BankEditor";
 import { ContactEditor } from "#/features/technician/ContactEditor";
 import { IdentityEditor } from "#/features/technician/IdentityEditor";
 import { ServiceRequests } from "#/features/technician/ServiceRequests";
 import { getRouteEntry } from "#/server/auth/state";
+import type { AddressLookup } from "#/server/features/technician/addressLookup";
 import { saveOwnTechnicianProfile } from "#/server/features/technician/profile";
 import { getTechnicianProfilePage } from "#/server/features/technician/profile-page";
 import { technicianBasicDetailsSchema } from "#/server/features/technician/profileModel";
@@ -49,6 +51,15 @@ export const Route = createFileRoute("/technician/profile")({
 const cardClass =
 	"min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6";
 const fieldClass = "min-w-0 break-words";
+const addressFields = [
+	["addressLine", "Address line"],
+	["area", "Area"],
+	["city", "City"],
+	["state", "State"],
+	["pincode", "PIN code"],
+] as const;
+type AddressField = (typeof addressFields)[number][0];
+type AddressDraft = Record<AddressField, string>;
 
 function ProfileField({
 	label,
@@ -143,12 +154,41 @@ function TechnicianProfile() {
 	const [detailsKey, setDetailsKey] = useState(0);
 	const [detailsBusy, setDetailsBusy] = useState(false);
 	const [detailsValidation, setDetailsValidation] = useState("");
+	const [addressDraft, setAddressDraft] = useState<AddressDraft | null>(null);
+	const [editedAddressFields, setEditedAddressFields] = useState<Partial<Record<AddressField, true>>>({});
+	const [pin, setPin] = useState<AddressPin | null>();
+	const [mapFeedback, setMapFeedback] = useState("");
 	const [photoOpen, setPhotoOpen] = useState(false);
 	const [photoBusy, setPhotoBusy] = useState<"upload" | "remove" | null>(null);
 	const [photoValidation, setPhotoValidation] = useState("");
 	const [photoFile, setPhotoFile] = useState<File | null>(null);
 	const [photoVersion, setPhotoVersion] = useState(0);
 	const { toast, notify, dismissToast } = useToast();
+
+	function selectAddressPin(next: AddressPin | null, result?: AddressLookup) {
+		const current = pin === undefined ? profile?.pin : pin;
+		setPin(next);
+		if (next && result?.status === "found") {
+			const { houseNumber, street, area, city, state, pincode } = result.address;
+			const suggestions = {
+				addressLine: [houseNumber, street].filter(Boolean).join(" "),
+				area, city, state, pincode,
+			};
+			const moved = next.lat !== current?.lat || next.lon !== current?.lon;
+			setAddressDraft((draft) => {
+				if (!draft) return draft;
+				return addressFields.reduce((updated, [key]) => {
+					if (!editedAddressFields[key] && suggestions[key] && (moved || !draft[key].trim())) {
+						updated[key] = suggestions[key];
+					}
+					return updated;
+				}, { ...draft });
+			});
+			setMapFeedback("Review the suggested address before saving.");
+		} else {
+			setMapFeedback(next ? "Pin selected. Enter or check the address manually." : "Map pin cleared.");
+		}
+	}
 
 	async function changePhoto(file: File | null) {
 		if (entry.status !== "authenticated" || !entry.profile) return;
@@ -196,7 +236,7 @@ function TechnicianProfile() {
 	async function saveDetails(event: React.FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const values = Object.fromEntries(new FormData(event.currentTarget));
-		const parsed = technicianBasicDetailsSchema.safeParse(values);
+		const parsed = technicianBasicDetailsSchema.safeParse({ ...values, pin });
 		if (!parsed.success) {
 			setDetailsValidation(
 				parsed.error.issues[0]?.message ?? "Check the details and try again.",
@@ -409,6 +449,16 @@ function TechnicianProfile() {
 									className="shrink-0"
 									leftIcon={<Pencil aria-hidden="true" className="size-4" />}
 									onClick={() => {
+										setAddressDraft(profile ? {
+											addressLine: profile.addressLine,
+											area: profile.area,
+											city: profile.city,
+											state: profile.state,
+											pincode: profile.pincode,
+										} : null);
+										setEditedAddressFields({});
+										setPin(undefined);
+										setMapFeedback("");
 										setDetailsKey((key) => key + 1);
 										setDetailsValidation("");
 										setDetailsOpen(true);
@@ -560,7 +610,7 @@ function TechnicianProfile() {
 				size="lg"
 				disableClose={detailsBusy}
 			>
-				{profile ? (
+				{profile && addressDraft ? (
 					<form
 						key={detailsKey}
 						onSubmit={saveDetails}
@@ -570,11 +620,6 @@ function TechnicianProfile() {
 							[
 								["name", "Full name", "text"],
 								["dateOfBirth", "Date of birth", "date"],
-								["addressLine", "Address line", "text"],
-								["area", "Area", "text"],
-								["city", "City", "text"],
-								["state", "State", "text"],
-								["pincode", "PIN code", "text"],
 							] as const
 						).map(([key, label, type]) => (
 							<label
@@ -605,6 +650,34 @@ function TechnicianProfile() {
 								<option value="other">Other</option>
 							</select>
 						</label>
+						<div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3 sm:col-span-2">
+							<AddressMapPicker
+								value={(pin === undefined ? profile.pin : pin) ?? null}
+								onChange={selectAddressPin}
+								disabled={detailsBusy}
+							/>
+							<output className="text-sm text-slate-600">
+								{mapFeedback || "Optional. Pick a location for suggestions, or type your address below."}
+							</output>
+						</div>
+						{addressFields.map(([key, label]) => (
+							<label key={key} className="block min-w-0 text-sm font-medium text-slate-700">
+								{label}
+								<input
+									name={key}
+									value={addressDraft[key]}
+									onChange={(event) => {
+										const value = event.currentTarget.value;
+										setAddressDraft({ ...addressDraft, [key]: value });
+										setEditedAddressFields((fields) => ({ ...fields, [key]: true }));
+									}}
+									required
+									inputMode={key === "pincode" ? "numeric" : undefined}
+									maxLength={key === "pincode" ? 6 : undefined}
+									className="mt-1.5 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
+								/>
+							</label>
+						))}
 						{detailsValidation ? (
 							<p role="alert" className="text-sm text-rose-700 sm:col-span-2">
 								{detailsValidation}

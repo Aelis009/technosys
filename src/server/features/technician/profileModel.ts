@@ -12,4 +12,8 @@ export const technicianBasicDetailsSchema = z.object({
 	city: z.string().trim().min(1).max(100),
 	state: z.string().trim().min(1).max(100),
 	pincode: z.string().trim().regex(/^[1-9]\d{5}$/),
+	pin: z.object({
+		lat: z.number().min(-90).max(90),
+		lon: z.number().min(-180).max(180),
+	}).strict().nullable().optional(),
 }).strict();

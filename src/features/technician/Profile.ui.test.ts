@@ -55,6 +55,7 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 				city: "Surat",
 				state: "Gujarat",
 				pincode: "395009",
+				pin: { lat: 21.17, lon: 72.83 },
 			},
 			["Electrical"],
 			{
@@ -121,6 +122,14 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 				return `
 				import { createServerFn } from "@tanstack/react-start";
 				export const saveOwnTechnicianProfile = createServerFn({ method: "POST" }).handler(async () => ({ success: true }));
+			`;
+			if (path.endsWith("/src/server/features/technician/addressLookup.ts"))
+				return `
+				import { createServerFn } from "@tanstack/react-start";
+				export const reverseGeocodeTechnicianPin = createServerFn({ method: "POST" }).handler(async () => ({
+					status: "found", displayName: "34 Test Lane, Surat",
+					address: { houseNumber: "34", street: "Test Lane", area: "Test Area", city: "Surat", state: "Gujarat", pincode: "395010" },
+				}));
 			`;
 			if (path.endsWith("/src/server/features/technician/contact-functions.ts"))
 				return `
@@ -343,6 +352,25 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 			),
 			true,
 		);
+		await clickButton("Pick on map");
+		await waitFor("document.querySelector('dialog[open] .leaflet-marker-icon')");
+		await waitFor("document.body.innerText.includes('34 Test Lane, Surat')");
+		const mapDialog = "document.querySelector('dialog[open] dialog[open]')";
+		await evaluate(`(() => {
+			const map = document.querySelector('.leaflet-container');
+			const rect = map.getBoundingClientRect();
+			map.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + rect.width / 3, clientY: rect.top + rect.height / 3 }));
+		})()`);
+		await waitFor(`${mapDialog} && ![...${mapDialog}.querySelectorAll('button')].find(b => b.textContent.trim() === 'Confirm').disabled`);
+		await clickButton("Confirm", mapDialog);
+		await waitFor(`!${mapDialog}`);
+		assert.equal(await evaluate("document.querySelector('input[name=addressLine]').value"), "34 Test Lane");
+		assert.equal(await evaluate("document.querySelector('input[name=pincode]').value"), "395010");
+		await clickButton("Pick on map");
+		await waitFor(mapDialog);
+		await clickButton("Clear pin", mapDialog);
+		await clickButton("Confirm", mapDialog);
+		await waitFor("document.body.innerText.includes('Map pin cleared.')");
 		await call("Input.dispatchKeyEvent", {
 			type: "keyDown",
 			key: "Escape",
@@ -422,7 +450,7 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 		3: [{ id: "identity-pending", status: "pending", isCurrent: false, createdAt: new Date(), reason: null }],
 	});
 	await call("Page.navigate", { url: new URL("/technician/profile", base).href });
-	await waitFor("document.body.innerText.includes('A bank replacement is awaiting admin review.')");
+	await waitFor("document.body?.innerText.includes('A bank replacement is awaiting admin review.')");
 	assert.equal(await evaluate(
 		`[...document.querySelectorAll('[aria-labelledby="bank-details-heading"] button, [aria-labelledby="identity-proof-heading"] button')].filter(b => b.textContent.includes('Request replacement')).every(b => b.disabled)`,
 	), true);
@@ -430,7 +458,7 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 	Object.assign(fixture.auth.technicianStatus, { activeStatus: "suspended", suspensionReason: "Review required" });
 	Object.assign(fixture.page[4], { eligible: false });
 	await call("Page.navigate", { url: new URL("/technician/profile", base).href });
-	await waitFor("document.body.innerText.includes('Profile is read-only.')");
+	await waitFor("document.body?.innerText.includes('Profile is read-only.')");
 	assert.match(await evaluate("document.body.innerText"), /Review required/);
 	assert.equal(await evaluate(
 		`[...document.querySelectorAll('button')].some(b => ['Edit details','Change mobile','Change email','Request replacement','Request a service','Change photo'].includes(b.textContent.trim()))`,

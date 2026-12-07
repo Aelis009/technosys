@@ -46,14 +46,19 @@ export const saveOwnTechnicianProfile = createServerFn({ method: "POST" })
 			const [existing] = await tx.select().from(addresses)
 				.where(and(eq(addresses.userId, user.id), eq(addresses.isDefault, true))).limit(1);
 			const address = { addressLine: data.addressLine, area: data.area, city: data.city, state: data.state, pincode: data.pincode };
+			const coordinates = data.pin === undefined ? undefined : {
+				latitude: data.pin ? data.pin.lat.toFixed(7) : null,
+				longitude: data.pin ? data.pin.lon.toFixed(7) : null,
+			};
 			if (existing) {
 				const changed = Object.entries(address).some(([key, value]) => existing[key as keyof typeof address] !== value);
 				await tx.update(addresses).set({
 					...address, updatedAt: now,
 					...(changed ? { latitude: null, longitude: null, houseNumber: null, street: null } : {}),
+					...coordinates,
 				}).where(and(eq(addresses.id, existing.id), eq(addresses.userId, user.id)));
 			} else {
-				await tx.insert(addresses).values({ ...address, userId: user.id, label: "Home", isDefault: true });
+				await tx.insert(addresses).values({ ...address, ...coordinates, userId: user.id, label: "Home", isDefault: true });
 			}
 		});
 		return { success: true as const };

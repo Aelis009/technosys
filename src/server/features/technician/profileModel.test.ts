@@ -20,3 +20,15 @@ test("basic profile rejects invalid fields and unexpected owner or status", () =
 		{ pincode: "000000" }, { userId: "another-owner" }, { activeStatus: "active" },
 	]) assert.equal(technicianBasicDetailsSchema.safeParse({ ...details, ...change }).success, false);
 });
+
+test("profile accepts a complete optional pin or an explicit clear", () => {
+	assert.deepEqual(
+		technicianBasicDetailsSchema.parse({ ...details, pin: { lat: 21.17, lon: 72.83 } }).pin,
+		{ lat: 21.17, lon: 72.83 },
+	);
+	assert.equal(technicianBasicDetailsSchema.parse({ ...details, pin: null }).pin, null);
+	assert.equal(technicianBasicDetailsSchema.parse(details).pin, undefined);
+	for (const pin of [{ lat: 21.17 }, { lat: 91, lon: 72.83 }, { lat: 21.17, lon: -181 }]) {
+		assert.equal(technicianBasicDetailsSchema.safeParse({ ...details, pin }).success, false);
+	}
+});
