@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { csrfMiddleware } from "../../auth/csrfMiddleware.ts";
 
@@ -47,9 +47,10 @@ export const getAdminServiceRequests = createServerFn({ method: "GET" })
 		await requireRole("admin");
 		const { db } = await import("../../../db/index.ts");
 		const { technicianServiceRequests: r, serviceCategories: c, technicianProfiles: p, users } = await import("../../../db/schema.ts");
+		const pending = and(eq(r.status, "pending"), sql`${p.archivedAt} is null`);
 		const [rows, counts] = await Promise.all([
-			db.select({ id: r.id, technicianId: r.technicianId, technician: users.name, category: c.name, status: r.status, createdAt: r.createdAt }).from(r).innerJoin(c, eq(c.id, r.categoryId)).innerJoin(p, eq(p.id, r.technicianId)).innerJoin(users, eq(users.id, p.userId)).where(data.status === "all" ? undefined : eq(r.status, data.status)).orderBy(desc(r.createdAt)),
-			db.select({ total: sql<number>`count(*)::int` }).from(r).where(eq(r.status, "pending")),
+			db.select({ id: r.id, technicianId: r.technicianId, technician: users.name, category: c.name, status: r.status, createdAt: r.createdAt }).from(r).innerJoin(c, eq(c.id, r.categoryId)).innerJoin(p, eq(p.id, r.technicianId)).innerJoin(users, eq(users.id, p.userId)).where(data.status === "pending" ? pending : data.status === "all" ? undefined : eq(r.status, data.status)).orderBy(desc(r.createdAt)),
+			db.select({ total: sql<number>`count(*)::int` }).from(r).innerJoin(p, eq(p.id, r.technicianId)).where(pending),
 		]);
 		return { rows, pending: counts[0]?.total ?? 0 };
 	});

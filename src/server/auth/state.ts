@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { eq, sql } from "drizzle-orm";
 import type { technicianProfiles } from "../../db/schema.ts";
+import type { PendingReviewCounts } from "../features/admin/pending-reviews.server.ts";
 import type { AuthenticatedUser } from "./session.ts";
 
 type SessionTechnicianStatus = Pick<
@@ -22,6 +23,7 @@ export type AuthState =
 			needsCustomerProfile: boolean;
 			technicianStatus: TechnicianEntryProfile | null;
 			canAccessTechnicianDashboard: boolean;
+			pendingReviews?: PendingReviewCounts | null;
 	  };
 
 export function getRouteEntry(auth: AuthState) {
@@ -50,6 +52,7 @@ export const getAuthState = createServerFn({ method: "GET" }).handler(
 				roles.includes("customer") && !roles.includes("admin") && !isTechnician;
 			let technicianStatus: TechnicianEntryProfile | null = null;
 			let canAccessTechnicianDashboard = false;
+			let pendingReviews: PendingReviewCounts | null | undefined;
 			if (isTechnician) {
 				const { db } = await import("../../db/index.ts");
 				const { technicianProfiles, technicianWallets } = await import("../../db/schema.ts");
@@ -76,12 +79,26 @@ export const getAuthState = createServerFn({ method: "GET" }).handler(
 				canAccessTechnicianDashboard = !!profile && isEligible(profile);
 			}
 
+			if (roles.includes("admin")) {
+				pendingReviews = await measure("admin.pending-reviews", async () => {
+					const { db } = await import("../../db/index.ts");
+					const { readPendingReviewCounts } = await import(
+						"../features/admin/pending-reviews.server.ts"
+					);
+					return readPendingReviewCounts(db);
+				}).catch(() => {
+					console.error("Unable to load admin pending review counts.");
+					return null;
+				});
+			}
+
 			return {
 				status: "authenticated",
 				user: { id, name, roles },
 				needsCustomerProfile: isCustomerOnly && !name?.trim(),
 				technicianStatus,
 				canAccessTechnicianDashboard,
+				pendingReviews,
 			};
 		} catch {
 			console.error("Unable to load the current authentication state.");

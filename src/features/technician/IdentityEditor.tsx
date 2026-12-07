@@ -98,7 +98,6 @@ export function IdentityEditor({
 				{editable ? (
 					<Button
 						size="sm"
-						variant="outline"
 						className="shrink-0"
 						disabled={pending}
 						onClick={() => {

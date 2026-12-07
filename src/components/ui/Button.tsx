@@ -14,7 +14,7 @@ export type ButtonSize = "sm" | "md" | "lg";
 
 const variantStyles: Record<ButtonVariant, string> = {
 	primary:
-		"bg-brand-600 text-white shadow-sm hover:bg-brand-700 active:bg-brand-900 disabled:bg-brand-300",
+		"bg-brand-500 text-white shadow-sm hover:bg-brand-600 active:bg-brand-800 disabled:bg-brand-200",
 	secondary:
 		"bg-slate-900 text-white shadow-sm hover:bg-slate-800 active:bg-slate-950 disabled:bg-slate-400",
 	outline:

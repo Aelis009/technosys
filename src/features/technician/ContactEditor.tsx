@@ -134,7 +134,7 @@ export function ContactEditor({
 			</div>
 			{editable ? (
 				<Button
-					variant="outline"
+					
 					size="sm"
 					className="shrink-0"
 					onClick={() => {

@@ -91,7 +91,6 @@ export function BankEditor({
 				{editable ? (
 					<Button
 						size="sm"
-						variant="outline"
 						className="shrink-0"
 						disabled={pending}
 						onClick={() => {

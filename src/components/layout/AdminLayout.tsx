@@ -1,4 +1,6 @@
+import { useRouteContext } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { AdminPendingReviews } from "./AdminPendingReviews";
 import { DashboardShell } from "./DashboardShell";
 import { getAdminNavItems, type LayoutUser } from "./navigation";
 
@@ -19,6 +21,7 @@ export function AdminLayout({
 	pageActions,
 	children,
 }: AdminLayoutProps) {
+	const { auth } = useRouteContext({ from: "__root__" });
 	return (
 		<DashboardShell
 			homeTo="/admin/dashboard"
@@ -28,6 +31,11 @@ export function AdminLayout({
 			navItems={getAdminNavItems(pendingTechniciansCount)}
 			user={user}
 			profileTo="/admin/profile"
+			headerSlot={
+				auth.status === "authenticated" && auth.user.roles.includes("admin") ? (
+					<AdminPendingReviews counts={auth.pendingReviews} />
+				) : undefined
+			}
 			pageTitle={pageTitle}
 			pageDescription={pageDescription}
 			pageActions={pageActions}

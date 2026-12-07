@@ -398,7 +398,7 @@ function TechnicianProfile() {
 								</Button>
 							) : null}
 							<Button
-								variant="outline"
+								variant="danger"
 								leftIcon={<LogOut aria-hidden="true" className="size-4" />}
 								isLoading={logout.busy}
 								onClick={logout.run}
@@ -464,7 +464,7 @@ function TechnicianProfile() {
 							/>
 							{!editDisabled ? (
 								<Button
-									variant="outline"
+									
 									size="sm"
 									className="shrink-0"
 									leftIcon={<Pencil aria-hidden="true" className="size-4" />}
