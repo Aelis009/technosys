@@ -3,11 +3,16 @@ import { type ReactNode, useId, useState } from "react";
 import { useLogout } from "#/features/auth/useLogout";
 import { BrandLogo } from "../ui/BrandLogo";
 import { Button } from "../ui/Button";
-import { StatusBadge } from "../ui/StatusBadge";
 import { UserAvatar } from "../ui/UserAvatar";
 import { AppNavLink } from "./AppNavLink";
 import { type LogoHome, MobileNavigation } from "./MobileNavigation";
 import type { LayoutUser, NavItem } from "./navigation";
+
+const technicianStatusDot = {
+	active: "bg-emerald-600",
+	inactive: "bg-slate-500",
+	suspended: "bg-rose-600",
+};
 
 interface DashboardShellProps {
 	homeTo?: LogoHome;
@@ -102,8 +107,11 @@ export function DashboardShell({
 					<div className="flex items-center gap-3">
 						{!profileTo ? mobileMenuButton : null}
 
-						<Link to={homeTo} className="rounded-lg">
-							<BrandLogo subtitle={portalSubtitle} />
+						<Link to={homeTo} className="rounded-lg" aria-label="Technosys home">
+							<BrandLogo
+								subtitle={portalSubtitle}
+								className={user.technicianStatus ? "max-[420px]:[&>span]:hidden" : undefined}
+							/>
 						</Link>
 					</div>
 
@@ -121,11 +129,13 @@ export function DashboardShell({
 						{headerSlot}
 
 						{user.technicianStatus ? (
-							<div
-								className={profileTo ? "hidden xl:block" : "hidden sm:block"}
-							>
-								<StatusBadge status={user.technicianStatus.activeStatus} />
-							</div>
+							<span className="shrink-0" title={`Account status: ${user.technicianStatus.activeStatus}`}>
+								<span
+									aria-hidden="true"
+									className={`block size-2.5 rounded-full ${technicianStatusDot[user.technicianStatus.activeStatus]}`}
+								/>
+								<span className="sr-only">Account status: {user.technicianStatus.activeStatus}</span>
+							</span>
 						) : null}
 
 						{profileTo ? (

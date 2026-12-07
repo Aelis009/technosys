@@ -1,3 +1,4 @@
+import { Coins } from "lucide-react";
 import type { ReactNode } from "react";
 import { getTechnicianHome } from "#/features/auth/staffHome";
 import { DashboardShell } from "./DashboardShell";
@@ -20,13 +21,15 @@ export function TechnicianLayout({
 	pageActions,
 	children,
 }: TechnicianLayoutProps) {
+	const balance = coinBalance ?? user.technicianStatus?.coinBalance ?? "—";
 	const coinBadge = (
 		<div
-			className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800"
+			className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-semibold tabular-nums text-amber-800 sm:gap-1.5 sm:px-3"
 			title="Coin balance"
 		>
-			<span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-500" />
-			<span>Coins: {coinBalance ?? "—"}</span>
+			<Coins aria-hidden="true" className="size-3.5 shrink-0" />
+			<span className="sr-only sm:not-sr-only">Coins:</span>
+			<span>{balance}</span>
 		</div>
 	);
 	const homeTo = getTechnicianHome(
@@ -43,7 +46,7 @@ export function TechnicianLayout({
 			navItems={getTechnicianNavItems(user)}
 			user={user}
 			profileTo="/technician/profile"
-			headerSlot={coinBalance != null ? coinBadge : undefined}
+			headerSlot={coinBadge}
 			pageTitle={pageTitle}
 			pageDescription={pageDescription}
 			pageActions={pageActions}

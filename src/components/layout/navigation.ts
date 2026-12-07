@@ -16,6 +16,7 @@ export interface TechnicianLayoutStatus {
 	verificationStatus: "pending" | "approved" | "rejected";
 	activeStatus: "active" | "inactive" | "suspended";
 	verificationReason?: string | null;
+	coinBalance?: string;
 }
 
 export interface LayoutUser {

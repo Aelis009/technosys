@@ -318,6 +318,7 @@ function CategoryFilters({
 					id="category-status"
 					name="status"
 					defaultValue={search.status ?? "all"}
+					onChange={(event) => event.currentTarget.form?.requestSubmit()}
 				>
 					<option value="all">All statuses</option>
 					<option value="active">Active</option>
@@ -330,6 +331,7 @@ function CategoryFilters({
 						id="category-parent"
 						name="parent"
 						defaultValue={search.parent ?? ""}
+						onChange={(event) => event.currentTarget.form?.requestSubmit()}
 					>
 						<option value="">All main categories</option>
 						{search.parent &&
@@ -340,7 +342,9 @@ function CategoryFilters({
 					</SelectInput>
 				</FormField>
 			)}
-			<Button type="submit">Apply</Button>
+			<button type="submit" hidden>
+				Search
+			</button>
 			{(search.q || search.status || search.parent) && (
 				<Button variant="ghost" onClick={() => onSearch({})}>
 					Clear

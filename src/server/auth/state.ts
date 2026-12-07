@@ -10,6 +10,7 @@ type SessionTechnicianStatus = Pick<
 type TechnicianEntryProfile = SessionTechnicianStatus & {
 	id: string;
 	hasPhoto: boolean;
+	coinBalance: string;
 };
 
 export type AuthState =
@@ -51,7 +52,7 @@ export const getAuthState = createServerFn({ method: "GET" }).handler(
 			let canAccessTechnicianDashboard = false;
 			if (isTechnician) {
 				const { db } = await import("../../db/index.ts");
-				const { technicianProfiles } = await import("../../db/schema.ts");
+				const { technicianProfiles, technicianWallets } = await import("../../db/schema.ts");
 				const { canAccessTechnicianDashboard: isEligible } = await import(
 					"./guards.ts"
 				);
@@ -64,8 +65,10 @@ export const getAuthState = createServerFn({ method: "GET" }).handler(
 							activeStatus: technicianProfiles.activeStatus,
 							verificationReason: technicianProfiles.verificationReason,
 							suspensionReason: technicianProfiles.suspensionReason,
+							coinBalance: sql<string>`coalesce(${technicianWallets.balance}, 0.00)::text`,
 						})
 						.from(technicianProfiles)
+						.leftJoin(technicianWallets, eq(technicianWallets.technicianId, technicianProfiles.id))
 						.where(eq(technicianProfiles.userId, id))
 						.limit(1),
 				);

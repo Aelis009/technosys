@@ -37,6 +37,7 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 				hasPhoto: false,
 				verificationStatus: "approved",
 				activeStatus: "active",
+				coinBalance: "20.50",
 				verificationReason: null,
 				suspensionReason: null,
 			},
@@ -334,8 +335,10 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 		assert.match(text, /Bank Details/);
 		assert.match(text, /Identity Proof/);
 		assert.match(text, /•••• •••• •••• 4812/);
-		assert.match(text, /Technician/);
+		assert.match(text, /Technician account/i);
 		assert.match(text, /Logout/);
+		assert.match(await evaluate(`document.querySelector('header [title="Coin balance"]').innerText`), /20\.50/);
+		assert.equal(await evaluate(`document.querySelector('header [title="Account status: active"] > [aria-hidden="true"]').classList.contains("bg-emerald-600")`), true);
 		await clickButton("Edit details");
 		const dialogState = await evaluate(
 			`({ dialogs:[...document.querySelectorAll('dialog')].map(dialog => ({ open:dialog.open, text:dialog.innerText.slice(0,80) })), button:[...document.querySelectorAll('button')].find(item => item.textContent.includes('Edit details'))?.outerHTML })`,
@@ -520,6 +523,7 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 	Object.assign(fixture.page[4], { eligible: false });
 	await call("Page.navigate", { url: new URL("/technician/profile", base).href });
 	await waitFor("document.body?.innerText.includes('Profile is read-only.')");
+	assert.equal(await evaluate(`document.querySelector('header [title="Account status: suspended"] > [aria-hidden="true"]').classList.contains("bg-rose-600")`), true);
 	assert.match(await evaluate("document.body.innerText"), /Review required/);
 	assert.equal(await evaluate(
 		`[...document.querySelectorAll('button')].some(b => ['Edit details','Change mobile','Change email','Request replacement','Request a service','Change photo'].includes(b.textContent.trim()))`,
