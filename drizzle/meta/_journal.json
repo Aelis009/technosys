@@ -64,6 +64,34 @@
       "when": 1796380260326,
       "tag": "0008_red_lady_deathstrike",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796386789314,
+      "tag": "0009_technician_profile_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796386955104,
+      "tag": "0010_technician_bank_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796387094966,
+      "tag": "0011_technician_identity_current",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796387112545,
+      "tag": "0012_technician_identity_current_check",
+      "breakpoints": true
     }
   ]
 }

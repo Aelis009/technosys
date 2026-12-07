@@ -12,6 +12,8 @@ import {
 import { Modal } from "#/components/ui/Modal";
 import { Pagination } from "#/components/ui/Pagination";
 import { StatusBadge } from "#/components/ui/StatusBadge";
+import { Toast } from "#/components/ui/Toast";
+import { useToast } from "#/components/ui/useToast";
 import type { getAdminCategories } from "#/server/features/service-categories/admin-list";
 import {
 	type CategoryKind,
@@ -49,6 +51,7 @@ export function CategoryAdminPage({
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
+	const { toast, notify, dismissToast } = useToast();
 	const sub = kind === "sub";
 	const singular = sub ? "subcategory" : "main category";
 	const title = sub ? "Subcategories" : "Main Categories";
@@ -75,6 +78,10 @@ export function CategoryAdminPage({
 			});
 			const payload = await response.json();
 			if (!response.ok || payload?.ok !== true) {
+				if (response.status >= 500) {
+					notify("error", "Could not save the category. Try again.");
+					return;
+				}
 				setError(
 					typeof payload?.message === "string"
 						? payload.message
@@ -83,7 +90,7 @@ export function CategoryAdminPage({
 				return;
 			}
 			setEditor(null);
-			setNotice(
+			notify("success",
 				editor.action === "status"
 					? `${editor.row.name} ${editor.row.isActive ? "deactivated" : "activated"}.`
 					: `${sub ? "Subcategory" : "Main category"} ${editor.row ? "updated" : "created"}.`,
@@ -94,7 +101,7 @@ export function CategoryAdminPage({
 				setNotice("Saved. Refresh the page to update the list.");
 			}
 		} catch {
-			setError("Could not save the category. Try again.");
+			notify("error", "Could not save the category. Try again.");
 		} finally {
 			setSaving(false);
 		}
@@ -131,6 +138,7 @@ export function CategoryAdminPage({
 				</Button>
 			}
 		>
+			<Toast message={toast} onDismiss={dismissToast} />
 			{notice && (
 				<output className="block text-sm text-emerald-700">{notice}</output>
 			)}

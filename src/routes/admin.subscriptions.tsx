@@ -8,7 +8,7 @@ import {
 	Search,
 	Sparkles,
 } from "lucide-react";
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Button } from "#/components/ui/Button";
@@ -22,9 +22,8 @@ import { Modal } from "#/components/ui/Modal";
 import { Pagination } from "#/components/ui/Pagination";
 import {
 	Toast,
-	type ToastMessage,
-	type ToastTone,
 } from "#/components/ui/Toast";
+import { useToast } from "#/components/ui/useToast";
 import { getRouteEntry } from "#/server/auth/state";
 import {
 	changeAdminPackageStatus,
@@ -105,13 +104,11 @@ function AdminSubscriptions() {
 	const search = Route.useSearch();
 	const router = useRouter();
 	const [draft, setDraft] = useState<Draft | null>(null);
-	const [busy, setBusy] = useState<string | null>(null);
+	const [saving, setSaving] = useState(false);
+	const [busyRows, setBusyRows] = useState<Set<string>>(() => new Set());
+	const heldRows = useRef(new Set<string>());
 	const [formError, setFormError] = useState("");
-	const [toast, setToast] = useState<ToastMessage | null>(null);
-	const dismissToast = useCallback(() => setToast(null), []);
-	const notify = useCallback((tone: ToastTone, text: string) => {
-		setToast({ id: Date.now(), tone, text });
-	}, []);
+	const { toast, notify, dismissToast } = useToast();
 	if (entry.status !== "authenticated" || !entry.user.roles.includes("admin"))
 		return (
 			<PublicLayout>
@@ -155,7 +152,7 @@ function AdminSubscriptions() {
 
 	async function save(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (!draft || busy) return;
+		if (!draft || saving || (draft.id && heldRows.current.has(draft.id))) return;
 		const form = new FormData(event.currentTarget);
 		const values = {
 			id: draft.id,
@@ -169,7 +166,7 @@ function AdminSubscriptions() {
 			setFormError(parsed.error.issues[0].message);
 			return;
 		}
-		setBusy("save");
+		setSaving(true);
 		setFormError("");
 		try {
 			const { ok } = await saveAdminPackage({ data: values });
@@ -181,21 +178,18 @@ function AdminSubscriptions() {
 			}
 			setDraft(null);
 			notify("success", draft.id ? "Package updated." : "Package added.");
-			await router.invalidate();
+			await router.invalidate().catch(() => notify("error", "Package saved, but the list could not be refreshed. Reload the page."));
 		} catch {
-			if (draft) setFormError("Could not save the package. Try again.");
-			notify(
-				"error",
-				"Could not refresh packages. Reload the page to confirm your changes.",
-			);
+			notify("error", "Could not save the package. Try again.");
 		} finally {
-			setBusy(null);
+			setSaving(false);
 		}
 	}
 
 	async function toggle(pack: Pack) {
-		if (busy) return;
-		setBusy(pack.id);
+		if (heldRows.current.has(pack.id) || (saving && draft?.id === pack.id)) return;
+		heldRows.current.add(pack.id);
+		setBusyRows((current) => new Set(current).add(pack.id));
 		try {
 			const { ok } = await changeAdminPackageStatus({
 				data: { id: pack.id, isActive: !pack.isActive },
@@ -207,14 +201,15 @@ function AdminSubscriptions() {
 					? "Package deactivated for new purchases."
 					: "Package activated.",
 			);
-			await router.invalidate();
+			await router.invalidate().catch(() => notify("error", "Status updated, but the list could not be refreshed. Reload the page."));
 		} catch {
 			notify(
 				"error",
 				"Could not update the package list. Refresh and try again.",
 			);
 		} finally {
-			setBusy(null);
+			heldRows.current.delete(pack.id);
+			setBusyRows((current) => { const next = new Set(current); next.delete(pack.id); return next; });
 		}
 	}
 
@@ -285,7 +280,7 @@ function AdminSubscriptions() {
 											type="button"
 											key={name}
 											className="group flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-white/60 p-3 text-left transition-colors hover:border-brand-400 hover:bg-brand-50/40 focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
-											disabled={!!busy}
+											disabled={saving}
 											onClick={() => open({ ...blank, name, price, coins })}
 										>
 											<span
@@ -347,7 +342,7 @@ function AdminSubscriptions() {
 								type="button"
 								leftIcon={<Plus aria-hidden="true" className="size-4" />}
 								className="sm:w-auto"
-								disabled={!!busy}
+								disabled={saving}
 								onClick={() => open(blank)}
 							>
 								Add Package
@@ -414,7 +409,7 @@ function AdminSubscriptions() {
 													size="sm"
 													variant="outline"
 													aria-label={`Edit ${pack.name}`}
-													disabled={!!busy}
+													disabled={saving || busyRows.has(pack.id)}
 													onClick={() =>
 														open({
 															id: pack.id,
@@ -436,8 +431,8 @@ function AdminSubscriptions() {
 															: "text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
 													}
 													aria-label={`${pack.isActive ? "Deactivate" : "Activate"} ${pack.name}`}
-													isLoading={busy === pack.id}
-													disabled={!!busy}
+													isLoading={busyRows.has(pack.id)}
+													disabled={saving && draft?.id === pack.id}
 													onClick={() => void toggle(pack)}
 												>
 													{pack.isActive ? "Deactivate" : "Activate"}
@@ -504,11 +499,11 @@ function AdminSubscriptions() {
 			<Modal
 				open={!!draft}
 				onClose={() => {
-					if (!busy) setDraft(null);
+					if (!saving) setDraft(null);
 				}}
 				title={draft?.id ? "Edit package" : "Add package"}
 				description="Set the details technicians will see when choosing a wallet top-up."
-				closeOnBackdrop={!busy}
+				closeOnBackdrop={!saving}
 			>
 				{draft && (
 					<form className="space-y-4" onSubmit={save}>
@@ -562,12 +557,12 @@ function AdminSubscriptions() {
 						<div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4">
 							<Button
 								variant="outline"
-								disabled={!!busy}
+								disabled={saving}
 								onClick={() => setDraft(null)}
 							>
 								Cancel
 							</Button>
-							<Button type="submit" isLoading={busy === "save"}>
+							<Button type="submit" isLoading={saving}>
 								Save package
 							</Button>
 						</div>

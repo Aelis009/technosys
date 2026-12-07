@@ -1,0 +1,1 @@
+ALTER TABLE "technician_profile_change_requests" ADD CONSTRAINT "technician_change_current_identity_check" CHECK (NOT "technician_profile_change_requests"."is_current" OR ("technician_profile_change_requests"."kind" = 'identity' AND "technician_profile_change_requests"."status" = 'approved'));

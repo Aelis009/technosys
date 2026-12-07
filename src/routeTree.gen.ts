@@ -32,8 +32,10 @@ import { Route as AdminTechniciansTechnicianIdRouteImport } from './routes/admin
 import { Route as ApiAdminCategoriesRouteImport } from './routes/api.admin.categories'
 import { Route as ApiCustomerProfilePhotoRouteImport } from './routes/api.customer.profile-photo'
 import { Route as ApiRazorpaySubscriptionWebhookRouteImport } from './routes/api.razorpay.subscription-webhook'
+import { Route as ApiTechnicianIdentityReplacementRouteImport } from './routes/api.technician.identity-replacement'
 import { Route as ApiTechnicianRegisterRouteImport } from './routes/api.technician.register'
 import { Route as ApiAdminTechnicianDocumentsDocumentIdRouteImport } from './routes/api.admin.technician-documents.$documentId'
+import { Route as ApiAdminTechnicianIdentityReplacementsChangeIdRouteImport } from './routes/api.admin.technician-identity-replacements.$changeId'
 import { Route as ApiTechnicianProfilePhotoTechnicianIdRouteImport } from './routes/api.technician.profile-photo.$technicianId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -154,6 +156,12 @@ const ApiRazorpaySubscriptionWebhookRoute =
     path: '/api/razorpay/subscription-webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiTechnicianIdentityReplacementRoute =
+  ApiTechnicianIdentityReplacementRouteImport.update({
+    id: '/api/technician/identity-replacement',
+    path: '/api/technician/identity-replacement',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiTechnicianRegisterRoute = ApiTechnicianRegisterRouteImport.update({
   id: '/api/technician/register',
   path: '/api/technician/register',
@@ -163,6 +171,12 @@ const ApiAdminTechnicianDocumentsDocumentIdRoute =
   ApiAdminTechnicianDocumentsDocumentIdRouteImport.update({
     id: '/api/admin/technician-documents/$documentId',
     path: '/api/admin/technician-documents/$documentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiAdminTechnicianIdentityReplacementsChangeIdRoute =
+  ApiAdminTechnicianIdentityReplacementsChangeIdRouteImport.update({
+    id: '/api/admin/technician-identity-replacements/$changeId',
+    path: '/api/admin/technician-identity-replacements/$changeId',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiTechnicianProfilePhotoTechnicianIdRoute =
@@ -196,8 +210,10 @@ export interface FileRoutesByFullPath {
   '/api/admin/categories': typeof ApiAdminCategoriesRoute
   '/api/customer/profile-photo': typeof ApiCustomerProfilePhotoRoute
   '/api/razorpay/subscription-webhook': typeof ApiRazorpaySubscriptionWebhookRoute
+  '/api/technician/identity-replacement': typeof ApiTechnicianIdentityReplacementRoute
   '/api/technician/register': typeof ApiTechnicianRegisterRoute
   '/api/admin/technician-documents/$documentId': typeof ApiAdminTechnicianDocumentsDocumentIdRoute
+  '/api/admin/technician-identity-replacements/$changeId': typeof ApiAdminTechnicianIdentityReplacementsChangeIdRoute
   '/api/technician/profile-photo/$technicianId': typeof ApiTechnicianProfilePhotoTechnicianIdRoute
 }
 export interface FileRoutesByTo {
@@ -224,8 +240,10 @@ export interface FileRoutesByTo {
   '/api/admin/categories': typeof ApiAdminCategoriesRoute
   '/api/customer/profile-photo': typeof ApiCustomerProfilePhotoRoute
   '/api/razorpay/subscription-webhook': typeof ApiRazorpaySubscriptionWebhookRoute
+  '/api/technician/identity-replacement': typeof ApiTechnicianIdentityReplacementRoute
   '/api/technician/register': typeof ApiTechnicianRegisterRoute
   '/api/admin/technician-documents/$documentId': typeof ApiAdminTechnicianDocumentsDocumentIdRoute
+  '/api/admin/technician-identity-replacements/$changeId': typeof ApiAdminTechnicianIdentityReplacementsChangeIdRoute
   '/api/technician/profile-photo/$technicianId': typeof ApiTechnicianProfilePhotoTechnicianIdRoute
 }
 export interface FileRoutesById {
@@ -253,8 +271,10 @@ export interface FileRoutesById {
   '/api/admin/categories': typeof ApiAdminCategoriesRoute
   '/api/customer/profile-photo': typeof ApiCustomerProfilePhotoRoute
   '/api/razorpay/subscription-webhook': typeof ApiRazorpaySubscriptionWebhookRoute
+  '/api/technician/identity-replacement': typeof ApiTechnicianIdentityReplacementRoute
   '/api/technician/register': typeof ApiTechnicianRegisterRoute
   '/api/admin/technician-documents/$documentId': typeof ApiAdminTechnicianDocumentsDocumentIdRoute
+  '/api/admin/technician-identity-replacements/$changeId': typeof ApiAdminTechnicianIdentityReplacementsChangeIdRoute
   '/api/technician/profile-photo/$technicianId': typeof ApiTechnicianProfilePhotoTechnicianIdRoute
 }
 export interface FileRouteTypes {
@@ -283,8 +303,10 @@ export interface FileRouteTypes {
     | '/api/admin/categories'
     | '/api/customer/profile-photo'
     | '/api/razorpay/subscription-webhook'
+    | '/api/technician/identity-replacement'
     | '/api/technician/register'
     | '/api/admin/technician-documents/$documentId'
+    | '/api/admin/technician-identity-replacements/$changeId'
     | '/api/technician/profile-photo/$technicianId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -311,8 +333,10 @@ export interface FileRouteTypes {
     | '/api/admin/categories'
     | '/api/customer/profile-photo'
     | '/api/razorpay/subscription-webhook'
+    | '/api/technician/identity-replacement'
     | '/api/technician/register'
     | '/api/admin/technician-documents/$documentId'
+    | '/api/admin/technician-identity-replacements/$changeId'
     | '/api/technician/profile-photo/$technicianId'
   id:
     | '__root__'
@@ -339,8 +363,10 @@ export interface FileRouteTypes {
     | '/api/admin/categories'
     | '/api/customer/profile-photo'
     | '/api/razorpay/subscription-webhook'
+    | '/api/technician/identity-replacement'
     | '/api/technician/register'
     | '/api/admin/technician-documents/$documentId'
+    | '/api/admin/technician-identity-replacements/$changeId'
     | '/api/technician/profile-photo/$technicianId'
   fileRoutesById: FileRoutesById
 }
@@ -368,8 +394,10 @@ export interface RootRouteChildren {
   ApiAdminCategoriesRoute: typeof ApiAdminCategoriesRoute
   ApiCustomerProfilePhotoRoute: typeof ApiCustomerProfilePhotoRoute
   ApiRazorpaySubscriptionWebhookRoute: typeof ApiRazorpaySubscriptionWebhookRoute
+  ApiTechnicianIdentityReplacementRoute: typeof ApiTechnicianIdentityReplacementRoute
   ApiTechnicianRegisterRoute: typeof ApiTechnicianRegisterRoute
   ApiAdminTechnicianDocumentsDocumentIdRoute: typeof ApiAdminTechnicianDocumentsDocumentIdRoute
+  ApiAdminTechnicianIdentityReplacementsChangeIdRoute: typeof ApiAdminTechnicianIdentityReplacementsChangeIdRoute
   ApiTechnicianProfilePhotoTechnicianIdRoute: typeof ApiTechnicianProfilePhotoTechnicianIdRoute
 }
 
@@ -536,6 +564,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiRazorpaySubscriptionWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/technician/identity-replacement': {
+      id: '/api/technician/identity-replacement'
+      path: '/api/technician/identity-replacement'
+      fullPath: '/api/technician/identity-replacement'
+      preLoaderRoute: typeof ApiTechnicianIdentityReplacementRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/technician/register': {
       id: '/api/technician/register'
       path: '/api/technician/register'
@@ -548,6 +583,13 @@ declare module '@tanstack/react-router' {
       path: '/api/admin/technician-documents/$documentId'
       fullPath: '/api/admin/technician-documents/$documentId'
       preLoaderRoute: typeof ApiAdminTechnicianDocumentsDocumentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/technician-identity-replacements/$changeId': {
+      id: '/api/admin/technician-identity-replacements/$changeId'
+      path: '/api/admin/technician-identity-replacements/$changeId'
+      fullPath: '/api/admin/technician-identity-replacements/$changeId'
+      preLoaderRoute: typeof ApiAdminTechnicianIdentityReplacementsChangeIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/technician/profile-photo/$technicianId': {
@@ -584,9 +626,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminCategoriesRoute: ApiAdminCategoriesRoute,
   ApiCustomerProfilePhotoRoute: ApiCustomerProfilePhotoRoute,
   ApiRazorpaySubscriptionWebhookRoute: ApiRazorpaySubscriptionWebhookRoute,
+  ApiTechnicianIdentityReplacementRoute: ApiTechnicianIdentityReplacementRoute,
   ApiTechnicianRegisterRoute: ApiTechnicianRegisterRoute,
   ApiAdminTechnicianDocumentsDocumentIdRoute:
     ApiAdminTechnicianDocumentsDocumentIdRoute,
+  ApiAdminTechnicianIdentityReplacementsChangeIdRoute:
+    ApiAdminTechnicianIdentityReplacementsChangeIdRoute,
   ApiTechnicianProfilePhotoTechnicianIdRoute:
     ApiTechnicianProfilePhotoTechnicianIdRoute,
 }

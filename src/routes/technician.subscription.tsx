@@ -54,6 +54,7 @@ function TechnicianSubscriptions() {
 	const navigate = Route.useNavigate();
 	const router = useRouter();
 	const [busy, setBusy] = useState<string | null>(null);
+	const [refreshing, setRefreshing] = useState(false);
 	const [notice, setNotice] = useState("");
 	const [error, setError] = useState("");
 	if (
@@ -219,13 +220,15 @@ function TechnicianSubscriptions() {
 							<Button
 								variant="outline"
 								size="sm"
-								disabled={!!busy}
+								isLoading={refreshing}
 								onClick={() => {
+									setRefreshing(true);
 									void router
 										.invalidate()
 										.catch(() =>
 											setError("Could not refresh purchase history."),
-										);
+										)
+										.finally(() => setRefreshing(false));
 								}}
 							>
 								Refresh status

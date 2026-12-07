@@ -1,0 +1,2 @@
+ALTER TABLE "technician_profile_change_requests" ADD COLUMN "is_current" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "technician_change_one_current_identity" ON "technician_profile_change_requests" USING btree ("technician_id") WHERE "technician_profile_change_requests"."kind" = 'identity' AND "technician_profile_change_requests"."is_current";

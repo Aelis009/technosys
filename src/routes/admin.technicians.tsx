@@ -100,6 +100,7 @@ function TechnicianRequests() {
 					className="rounded-lg border border-slate-300 bg-white px-3 py-2"
 				>
 					<option value="pending">Pending</option>
+					<option value="changes">Pending profile changes</option>
 					<option value="approved">Approved</option>
 					<option value="rejected">Rejected</option>
 					<option value="all">All statuses</option>

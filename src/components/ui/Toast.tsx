@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheckBig, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 export type ToastTone = "success" | "error";
 
@@ -24,9 +25,9 @@ const tones = {
 export function Toast({
 	message,
 	onDismiss,
-	successDuration = 1400,
-	errorDuration = 4000,
-	exitDuration = 260,
+	successDuration = 3200,
+	errorDuration = 5000,
+	exitDuration = 350,
 }: {
 	message: ToastMessage | null;
 	onDismiss: () => void;
@@ -35,7 +36,16 @@ export function Toast({
 	exitDuration?: number;
 }) {
 	const [closingId, setClosingId] = useState<number | null>(null);
+	const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
 	const closing = message !== null && closingId === message.id;
+
+	useEffect(() => {
+		const update = () => setDialog(document.querySelector<HTMLDialogElement>("dialog:modal"));
+		update();
+		const observer = new MutationObserver(update);
+		observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+		return () => observer.disconnect();
+	}, []);
 
 	useEffect(() => {
 		if (!message) return;
@@ -56,7 +66,7 @@ export function Toast({
 	const tone = tones[message.tone];
 	const ToneIcon = message.tone === "error" ? CircleAlert : CircleCheckBig;
 
-	return (
+	const content = (
 		<div className="pointer-events-none fixed inset-x-4 top-20 z-50 flex justify-end sm:inset-x-auto sm:right-6 sm:top-24">
 			<div
 				key={message.id}
@@ -82,4 +92,5 @@ export function Toast({
 			</div>
 		</div>
 	);
+	return dialog ? createPortal(content, dialog) : content;
 }

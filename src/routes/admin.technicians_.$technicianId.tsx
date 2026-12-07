@@ -2,6 +2,11 @@ import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
+import { Toast } from "#/components/ui/Toast";
+import { useToast } from "#/components/ui/useToast";
+import { BankChangeReview } from "#/features/admin/technicians/BankChangeReview";
+import { IdentityChangeReview } from "#/features/admin/technicians/IdentityChangeReview";
+import { getAdminBankChanges, getAdminIdentityChanges } from "#/server/features/technician/replacement-functions";
 import { getRouteEntry } from "#/server/auth/state";
 import {
 	getTechnicianRequest,
@@ -22,19 +27,21 @@ export const Route = createFileRoute("/admin/technicians_/$technicianId")({
 		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
 			params.technicianId,
 		)
-			? getTechnicianRequest({ data: params.technicianId })
+			? Promise.all([getTechnicianRequest({ data: params.technicianId }), getAdminBankChanges({ data: params.technicianId }), getAdminIdentityChanges({ data: params.technicianId })])
 			: null,
 	component: TechnicianRequestDetail,
 });
 
 function TechnicianRequestDetail() {
 	const { entry } = Route.useRouteContext();
-	const request = Route.useLoaderData();
+	const data = Route.useLoaderData();
+	const [request, bankChanges, identityChanges] = data ?? [null, [], []];
 	const search = Route.useSearch();
 	const router = useRouter();
 	const [reason, setReason] = useState("");
 	const [message, setMessage] = useState("");
-	const [busy, setBusy] = useState(false);
+	const [busy, setBusy] = useState<"approved" | "rejected" | null>(null);
+	const { toast, notify, dismissToast } = useToast();
 	if (entry.status !== "authenticated" || !entry.user.roles.includes("admin"))
 		return (
 			<PublicLayout>
@@ -55,26 +62,28 @@ function TechnicianRequestDetail() {
 			setMessage("Enter a rejection reason.");
 			return;
 		}
-		setBusy(true);
+		setBusy(decision);
 		setMessage("");
 		try {
 			const result = await reviewTechnicianRequest({
 				data: { id: request.id, decision, reason },
 			});
-			setMessage(
-				result.success
-					? `Application ${decision}.`
-					: "This application is no longer pending or is missing identity proof.",
-			);
-			await router.invalidate();
+			if (result.success) notify("success", `Application ${decision}.`);
+			else setMessage("This application is no longer pending or is missing identity proof.");
+			try {
+				await router.invalidate();
+			} catch {
+				setMessage("Review completed. Refresh the page to update the request.");
+			}
 		} catch {
-			setMessage("Unable to review this application. Please try again.");
+			notify("error", "Unable to review this application. Please try again.");
 		} finally {
-			setBusy(false);
+			setBusy(null);
 		}
 	}
 	return (
 		<AdminLayout user={entry.user} pageTitle="Technician request">
+			<Toast message={toast} onDismiss={dismissToast} />
 			<a
 				href={`/admin/technicians?${query}`}
 				className="mb-5 inline-block font-semibold text-brand-700 underline"
@@ -163,6 +172,7 @@ function TechnicianRequestDetail() {
 						</section>
 						<section className="rounded-xl border border-slate-200 bg-white p-6">
 							<h2 className="mb-3 text-lg font-bold">Identity documents</h2>
+							{identityChanges.some((change) => change.isCurrent) && <p className="mb-3 text-sm text-slate-600">A replacement below is current; the original application documents are retained as history.</p>}
 							{request.documents.length ? (
 								<ul className="space-y-3">
 									{request.documents.map((document) => (
@@ -191,6 +201,18 @@ function TechnicianRequestDetail() {
 								<p>No identity documents available.</p>
 							)}
 						</section>
+						<section className="rounded-xl border border-slate-200 bg-white p-6">
+							<h2 className="mb-3 text-lg font-bold">Identity replacement requests</h2>
+							{identityChanges.length ? <ul className="space-y-3">{identityChanges.map((change) => <IdentityChangeReview key={change.id} change={change}
+								refresh={async () => { await router.invalidate(); }}
+								notify={notify} />)}</ul> : <p>No identity replacements.</p>}
+						</section>
+						<section className="rounded-xl border border-slate-200 bg-white p-6">
+							<h2 className="mb-3 text-lg font-bold">Bank replacement requests</h2>
+							{bankChanges.length ? <ul className="space-y-3">{bankChanges.map((change) => <BankChangeReview key={change.id} change={change}
+								refresh={async () => { await router.invalidate(); }}
+								notify={notify} />)}</ul> : <p>No bank replacements.</p>}
+						</section>
 					</div>
 					<section className="h-fit rounded-xl border border-slate-200 bg-white p-6">
 						<h2 className="mb-3 text-lg font-bold">Review</h2>
@@ -210,19 +232,21 @@ function TechnicianRequestDetail() {
 								<div className="mt-4 flex flex-wrap gap-2">
 									<button
 										type="button"
-										disabled={busy || request.documents.length === 0}
+										disabled={busy !== null || request.documents.length === 0}
+										aria-busy={busy === "approved" || undefined}
 										onClick={() => void review("approved")}
 										className="rounded-lg bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
 									>
-										Approve
+										{busy === "approved" ? "Approving…" : "Approve"}
 									</button>
 									<button
 										type="button"
-										disabled={busy}
+										disabled={busy !== null}
+										aria-busy={busy === "rejected" || undefined}
 										onClick={() => void review("rejected")}
 										className="rounded-lg border border-red-700 px-4 py-2 font-semibold text-red-700 disabled:opacity-50"
 									>
-										Reject
+										{busy === "rejected" ? "Rejecting…" : "Reject"}
 									</button>
 								</div>
 							</>

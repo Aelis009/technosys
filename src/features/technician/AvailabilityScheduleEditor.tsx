@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Button } from "#/components/ui/Button";
+import { Toast } from "#/components/ui/Toast";
+import { useToast } from "#/components/ui/useToast";
 import {
 	getOwnAvailabilitySchedule,
 	saveOwnAvailabilitySchedule,
@@ -51,7 +53,7 @@ export function AvailabilityScheduleEditor({
 				? messages[initial.reason]
 				: "Availability could not be loaded. Try again.",
 	);
-	const [notice, setNotice] = useState("");
+	const { toast, notify, dismissToast } = useToast();
 	const [clock, setClock] = useState(() =>
 		initial?.ok ? initial.clock : null,
 	);
@@ -73,7 +75,6 @@ export function AvailabilityScheduleEditor({
 		setSchedule(null);
 		setSelected(new Set());
 		setError(null);
-		setNotice("");
 		if (
 			nextDate !== undefined &&
 			!availabilityDateSchema.safeParse(nextDate).success
@@ -100,20 +101,19 @@ export function AvailabilityScheduleEditor({
 		if (!isLoaded || busy || !dirty) return;
 		setBusy("saving");
 		setError(null);
-		setNotice("");
 		try {
 			const result = await saveOwnAvailabilitySchedule({
 				data: { date, hours: [...selected] },
 			});
 			if (result.ok) {
 				applySchedule(result);
-				setNotice("Availability saved.");
+				notify("success", "Availability saved.");
 			} else {
 				setError(messages[result.reason]);
 				if ("clock" in result) setClock(result.clock);
 			}
 		} catch {
-			setError("Availability could not be saved. Try again.");
+			notify("error", "Availability could not be saved. Try again.");
 		} finally {
 			setBusy(null);
 		}
@@ -127,6 +127,7 @@ export function AvailabilityScheduleEditor({
 			aria-label="Availability schedule"
 			className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6"
 		>
+			<Toast message={toast} onDismiss={dismissToast} />
 			<div className="flex flex-wrap items-end justify-between gap-4">
 				<label className="grid gap-1.5 text-sm font-medium text-slate-700">
 					Select date
@@ -171,9 +172,6 @@ export function AvailabilityScheduleEditor({
 					{error}
 				</p>
 			) : null}
-			{notice ? (
-				<output className="block text-sm text-emerald-800">{notice}</output>
-			) : null}
 			{isLoaded ? (
 				<>
 					<div className="flex flex-wrap gap-2">
@@ -193,7 +191,6 @@ export function AvailabilityScheduleEditor({
 										),
 									),
 								);
-								setNotice("");
 							}}
 						>
 							Select All
@@ -204,7 +201,6 @@ export function AvailabilityScheduleEditor({
 							disabled={busy !== null}
 							onClick={() => {
 								setSelected(new Set());
-								setNotice("");
 							}}
 						>
 							Clear All
@@ -248,7 +244,6 @@ export function AvailabilityScheduleEditor({
 											if (active) next.delete(hour);
 											else next.add(hour);
 											setSelected(next);
-											setNotice("");
 										}}
 									>
 										<span>

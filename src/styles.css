@@ -17,10 +17,10 @@
 
 @layer utilities {
 	.toast-enter {
-		animation: toast-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+		animation: toast-in 350ms cubic-bezier(0.16, 1, 0.3, 1) both;
 	}
 	.toast-exit {
-		animation: toast-out 260ms cubic-bezier(0.4, 0, 1, 1) forwards;
+		animation: toast-out 350ms cubic-bezier(0.4, 0, 1, 1) forwards;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.toast-enter,

@@ -3,11 +3,14 @@ import { useServerFn } from "@tanstack/react-start";
 import { Camera, Check, CheckCircle2, Circle, Home, Mail, MapPin, Pencil, Plus, ShieldCheck, Smartphone, Trash2, UserRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button, FormField, Modal, TextInput } from "#/components/ui";
+import { Toast } from "#/components/ui/Toast";
+import { useToast } from "#/components/ui/useToast";
 import { defaultCustomerAddress, deleteCustomerAddress, getCustomerProfile, saveCustomerAddress } from "#/server/features/customer/address-functions";
 import { requestInvoiceEmail, verifyInvoiceEmail } from "#/server/features/customer/email-functions";
 import { removeCustomerPhoto, uploadCustomerPhoto } from "#/server/features/customer/photo-functions";
 import { saveCustomerName } from "#/server/features/customer/profile";
 import { reverseGeocodeCustomerPin } from "#/server/features/customer/address-lookup";
+import { customerAddressSchema } from "#/server/features/customer/address-model";
 import type { AddressLookup } from "#/server/features/technician/addressLookup";
 import { AddressMapPicker, type AddressPin } from "./AddressMapPicker";
 import { mergeCustomerPin } from "./customer-map";
@@ -35,6 +38,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 	const [form, setForm] = useState<typeof empty & { id?: string }>(empty);
 	const [addressOpen, setAddressOpen] = useState(false);
 	const [feedback, setFeedback] = useState<Record<string, { error?: string; notice?: string }>>({});
+	const { toast, notify, dismissToast } = useToast();
 	const [pending, setPending] = useState<Record<string, boolean>>({});
 	const held = useRef(new Set<string>());
 	const refreshQueue = useRef<Promise<void>>(Promise.resolve());
@@ -58,10 +62,23 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 		setFeedback((current) => ({ ...current, [key]: {} }));
 		try {
 			await action();
-			await refresh();
-			if (success) setFeedback((current) => ({ ...current, [key]: { notice: success } }));
+			if (success) {
+				if (key === "email-send") setFeedback((current) => ({ ...current, [key]: { notice: success } }));
+				else notify("success", success);
+			}
+			try {
+				await refresh();
+			} catch {
+				setFeedback((current) => ({ ...current, load: { error: "Changes saved, but your profile could not be refreshed. Reload the page." } }));
+			}
 		} catch (e) {
-			setFeedback((current) => ({ ...current, [key]: { error: e instanceof Error ? e.message : "Unable to update your profile." } }));
+			if (key === "email-verify" || (key === "email-send" && e instanceof Error && e.message === "Please wait before requesting another code.")) {
+				setFeedback((current) => ({ ...current, [key]: { error: e instanceof Error ? e.message : "Unable to verify your email." } }));
+			} else if (key === "email-send") {
+				notify("error", "Could not send the verification email. Try again later.");
+			} else {
+				notify("error", key.startsWith("photo") ? "Unable to change your photo. Try again." : key === "name" ? "Unable to save your name. Try again." : "Unable to update your address. Try again.");
+			}
 		} finally {
 			for (const lock of locks) held.current.delete(lock);
 			setPending((current) => ({ ...current, [key]: false }));
@@ -87,8 +104,13 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 	}
 	function submit(e: FormEvent) {
 		e.preventDefault();
+		const parsed = customerAddressSchema.safeParse(form);
+		if (!parsed.success) {
+			setFeedback((current) => ({ ...current, "address-save": { error: parsed.error.issues[0]?.message || "Check the address details." } }));
+			return;
+		}
 		const locks = ["address-save", ...(form.id ? [`address:${form.id}`] : []), ...(form.isDefault ? ["address-default"] : [])];
-		void run("address-save", locks, async () => { await save({ data: form }); setAddressOpen(false); setForm(empty); }, "Address saved.");
+		void run("address-save", locks, async () => { await save({ data: parsed.data }); setAddressOpen(false); setForm(empty); }, "Address saved.");
 	}
 	const requirements = profile ? [
 		{ label: "Your name", done: !!profile.name?.trim(), href: "#account-details", action: "Add your name" },
@@ -98,6 +120,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 	] : [];
 	const completed = requirements.filter((item) => item.done).length;
 	return <div className="space-y-7">
+		<Toast message={toast} onDismiss={dismissToast} />
 		<header className="flex flex-wrap items-end justify-between gap-4">
 			<div><p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Your account</p>
 				<h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Customer profile</h1>
@@ -115,7 +138,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 							{profile.hasPhoto ? <img className="h-full w-full object-cover" src={`/api/customer/profile-photo?v=${photoVersion}`} alt="Your profile" /> : <UserRound className="h-9 w-9" aria-hidden="true" />}
 						</div>
 						<div className="min-w-0 flex-1"><p className="break-words font-semibold">{profile.name?.trim() || "Your profile"}</p><p className="mt-1 text-sm text-slate-500">Profile photo is optional and private.</p>
-							<form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (!photo) return; void run("photo-upload", ["photo"], async () => {
+							<form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (!photo) return; if (!["image/jpeg", "image/png"].includes(photo.type) || photo.size > 5 * 1024 * 1024) { setFeedback((current) => ({ ...current, "photo-upload": { error: "Choose a JPG or PNG photo up to 5 MB." } })); return; } void run("photo-upload", ["photo"], async () => {
 								const data = new FormData(); data.set("photo", photo); await uploadPhoto({ data }); setPhoto(null); setPhotoVersion((v) => v + 1);
 							}, "Photo updated."); }}>
 								<label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-600"><Camera className="h-4 w-4" aria-hidden="true" /> Choose photo<input className="sr-only" type="file" disabled={photoBusy} accept="image/jpeg,image/png" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} /></label>
@@ -125,7 +148,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 							<div className="mt-2 space-y-2">{message("photo-upload")}{message("photo-remove")}</div>
 						</div>
 					</div>
-					<form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); void run("name", ["name"], async () => { await saveName({ data: { name } }); await router.invalidate(); }, "Name saved."); }}>
+					<form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); if (!name.trim()) { setFeedback((current) => ({ ...current, name: { error: "Enter your name." } })); return; } void run("name", ["name"], async () => { await saveName({ data: { name } }); await router.invalidate().catch(() => setFeedback((current) => ({ ...current, load: { error: "Name saved, but account details could not be refreshed. Reload the page." } }))); }, "Name saved."); }}>
 						<FormField id="customer-name" label="Full name" required><TextInput id="customer-name" autoComplete="name" maxLength={100} required value={name} onChange={(e) => setName(e.target.value)} placeholder="Enter your name" /></FormField>
 						<FormField id="customer-mobile" label="Mobile number"><div className="relative"><TextInput id="customer-mobile" value={profile.mobile ?? "Not provided"} readOnly className="pr-24" /><span className={`absolute inset-y-0 right-3 flex items-center gap-1 text-xs font-semibold ${profile.isMobileVerified && profile.mobile?.trim() ? "text-emerald-700" : "text-amber-700"}`}><Smartphone className="h-3.5 w-3.5" aria-hidden="true" />{profile.isMobileVerified && profile.mobile?.trim() ? "Verified" : "Unverified"}</span></div></FormField>
 						<Button type="submit" isLoading={pending.name}>Save name</Button>

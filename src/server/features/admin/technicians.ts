@@ -12,7 +12,7 @@ async function requireAdmin() {
 
 export const listSchema = z.object({
 	search: z.string().trim().max(100).catch(""),
-	status: z.enum(["all", "pending", "approved", "rejected"]).catch("pending"),
+	status: z.enum(["all", "pending", "approved", "rejected", "changes"]).catch("pending"),
 	category: z.union([z.literal(""), z.string().uuid()]).catch(""),
 	page: z.coerce.number().int().min(1).max(100000).catch(1),
 });
@@ -54,10 +54,13 @@ export const getTechnicianRequests = createServerFn({ method: "GET" })
 			technicianProfiles: p,
 			technicianServiceCategories: tsc,
 			serviceCategories: c,
+			technicianProfileChangeRequests: changes,
 		} = await import("../../../db/schema.ts");
 		const escaped = data.search.replace(/[\\%_]/g, "\\$&");
 		const where = and(
-			data.status === "all" ? undefined : eq(p.verificationStatus, data.status),
+			data.status === "all" ? undefined : data.status === "changes"
+				? sql`exists (select 1 from ${changes} where ${changes.technicianId} = ${p.id} and ${changes.status} = 'pending')`
+				: eq(p.verificationStatus, data.status),
 			data.search
 				? or(
 						ilike(users.name, `%${escaped}%`),

@@ -268,6 +268,43 @@ export const technicianBankDetails = pgTable("technician_bank_details", {
 	updatedAt: updatedAt(),
 });
 
+export const technicianProfileChangeRequests = pgTable(
+	"technician_profile_change_requests",
+	{
+		id: id(),
+		technicianId: uuid("technician_id").notNull().references(() => technicianProfiles.id, { onDelete: "cascade" }),
+		kind: varchar("kind", { length: 20 }).notNull(),
+		status: verificationStatusEnum("status").notNull().default("pending"),
+		isCurrent: boolean("is_current").notNull().default(false),
+		documentUrl: text("document_url"),
+		documentPublicId: text("document_public_id"),
+		accountHolderName: varchar("account_holder_name", { length: 150 }),
+		accountNumberEncrypted: text("account_number_encrypted"),
+		accountLastFour: varchar("account_last_four", { length: 4 }),
+		ifscCode: varchar("ifsc_code", { length: 20 }),
+		previousAccountHolderName: varchar("previous_account_holder_name", { length: 150 }),
+		previousAccountNumberEncrypted: text("previous_account_number_encrypted"),
+		previousIfscCode: varchar("previous_ifsc_code", { length: 20 }),
+		rejectionReason: text("rejection_reason"),
+		reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+		reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "date" }),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("technician_change_one_pending_per_kind").on(table.technicianId, table.kind).where(sql`${table.status} = 'pending'`),
+		uniqueIndex("technician_change_one_current_identity").on(table.technicianId).where(sql`${table.kind} = 'identity' AND ${table.isCurrent}`),
+		index("technician_change_owner_idx").on(table.technicianId),
+		check("technician_change_current_identity_check", sql`NOT ${table.isCurrent} OR (${table.kind} = 'identity' AND ${table.status} = 'approved')`),
+		check("technician_change_payload_check", sql`(
+			(${table.kind} = 'identity' AND ${table.documentUrl} IS NOT NULL AND ${table.documentPublicId} IS NOT NULL
+				AND ${table.accountHolderName} IS NULL AND ${table.accountNumberEncrypted} IS NULL AND ${table.accountLastFour} IS NULL AND ${table.ifscCode} IS NULL)
+			OR (${table.kind} = 'bank' AND ${table.documentUrl} IS NULL AND ${table.documentPublicId} IS NULL
+				AND ${table.accountHolderName} IS NOT NULL AND ${table.accountNumberEncrypted} IS NOT NULL AND ${table.accountLastFour} IS NOT NULL AND ${table.ifscCode} IS NOT NULL)
+		)`),
+	],
+);
+
 export const otpVerifications = pgTable(
 	"otp_verifications",
 	{
