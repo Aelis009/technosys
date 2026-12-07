@@ -23,7 +23,7 @@ const pinSchema = z
 	})
 	.strict();
 
-export function mapAddress(value: unknown): AddressFields {
+export function mapAddress(value: unknown, displayName = ""): AddressFields {
 	const address = z.record(z.string(), z.unknown()).safeParse(value).data;
 	function first(maxLength: number, ...keys: string[]) {
 		for (const key of keys) {
@@ -33,40 +33,41 @@ export function mapAddress(value: unknown): AddressFields {
 		}
 		return "";
 	}
-	const postcode = address?.postcode;
-	const city = first(addressFields.city, "city", "town", "municipality");
-	const locality = first(addressFields.area, "village", "hamlet");
+	const parts = displayName.split(",").map((part) => part.trim()).filter(Boolean);
+	const state = first(addressFields.state, "state", "state_name", "province");
+	const normalize = (value: string) => value.trim().toLowerCase();
+	const stateIndex = state ? parts.map(normalize).lastIndexOf(normalize(state)) : -1;
 	const district = first(addressFields.city, "state_district", "district");
-	const isSuratDistrict = /^surat(?: district)?$/i.test(district);
+	const localityBeforeState = parts[stateIndex - 1];
+	// Only use a district as a postal locality suggestion when the provider
+	// independently lists the same bare name immediately before its state.
+	const postalLocality = district && localityBeforeState &&
+		normalize(district) === normalize(localityBeforeState) &&
+		!/\b(?:district|county|taluk|taluka|tehsil)\b/i.test(district)
+		? localityBeforeState : "";
+	const city = first(addressFields.city, "city", "city_name", "town", "town_name", "postal_town", "municipality", "municipality_name", "village", "village_name", "hamlet") || postalLocality;
+	const postalCode = first(32, "postcode", "postal_code");
+	const labelPin = stateIndex >= 0 ? parts[stateIndex + 1] : "";
+	const pincode = /^[1-9]\d{5}$/.test(postalCode)
+		? postalCode
+		: /^[1-9]\d{5}$/.test(labelPin ?? "") ? labelPin : "";
 	const area = first(
 		addressFields.area,
 		"suburb",
 		"neighbourhood",
 		"city_block",
-		"hamlet",
 		"quarter",
 		"city_district",
-	);
-	// Some provider records label a Surat locality as the city. Keep these
-	// in Area, and use Surat as the city suggestion when there is no city.
-	const localityAsCity =
-		isSuratDistrict && /^(laskana|kamrej)$/i.test(city) ? city : "";
-	const citySuggestion =
-		(city && !localityAsCity ? city : "") ||
-		(isSuratDistrict ? "Surat" : locality);
-	const areaSuggestion = [area, localityAsCity, locality].find(
-		(value) => value && value.toLowerCase() !== citySuggestion.toLowerCase(),
+		"village",
+		"hamlet",
 	);
 	return {
 		houseNumber: first(addressFields.houseNumber, "house_number"),
 		street: first(addressFields.street, "road", "pedestrian", "residential"),
-		area: areaSuggestion ?? "",
-		city: citySuggestion,
-		state: first(addressFields.state, "state"),
-		pincode:
-			typeof postcode === "string" && /^[1-9]\d{5}$/.test(postcode.trim())
-				? postcode.trim()
-				: "",
+		area: area.toLowerCase() === city.toLowerCase() ? "" : area,
+		city,
+		state,
+		pincode,
 	};
 }
 
@@ -105,8 +106,8 @@ export async function lookupAddress(
 			.object({ address: z.unknown(), display_name: z.string().optional() })
 			.safeParse(await response.json());
 		if (!result.success) return { status: "unavailable" as const };
-		const address = mapAddress(result.data.address);
 		const displayName = result.data.display_name?.trim().slice(0, 600) ?? "";
+		const address = mapAddress(result.data.address, displayName);
 		return displayName || Object.values(address).some(Boolean)
 			? { status: "found" as const, address, displayName }
 			: { status: "unavailable" as const };

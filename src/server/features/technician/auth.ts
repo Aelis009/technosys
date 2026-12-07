@@ -104,11 +104,7 @@ class SecureRegistrationRequiredError extends Error {
 	}
 }
 
-/**
- * Legacy callable retained only to fail closed. Client-trusted document URLs or
- * public IDs can no longer reach registration; the secure multipart endpoint
- * owns the Cloudinary upload and persists provider-returned metadata.
- */
+
 export const registerTechnician = createServerFn({ method: "POST" })
 	.middleware([csrfMiddleware])
 	.validator((raw: unknown) => raw)

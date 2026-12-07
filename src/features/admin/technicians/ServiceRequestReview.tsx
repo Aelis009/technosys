@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { getTechnicianServiceHistory, reviewServiceRequest } from "#/server/features/technician/service-requests";
+import { ReviewStatus } from "./ReviewStatus";
 
 type History = Awaited<ReturnType<typeof getTechnicianServiceHistory>>;
 function RequestItem({ item, technicianId, refresh, notify }: { item: History[number]; technicianId: string; refresh: () => Promise<void>; notify: (type: "success" | "error", message: string) => void }) {
@@ -20,9 +21,9 @@ function RequestItem({ item, technicianId, refresh, notify }: { item: History[nu
 		finally { setBusy(null); }
 	}
 	return <li id={`service-request-${item.id}`} className="space-y-2 rounded-lg border border-slate-200 p-3">
-		<p>{item.name} — <span className="capitalize">{item.status}</span> · {new Date(item.createdAt).toLocaleDateString()}</p>
+		<div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{item.name}</span><ReviewStatus status={item.status} /><span className="text-sm text-slate-600">{new Date(item.createdAt).toLocaleDateString()}</span></div>
 		{item.reason && <p className="text-sm">Reason: {item.reason}</p>}
-		{item.reviewedAt && <p className="text-sm text-slate-600">Reviewed {new Date(item.reviewedAt).toLocaleString()} by {item.reviewedBy}</p>}
+		{item.reviewedAt && <p className="text-sm text-slate-600">Reviewed {new Date(item.reviewedAt).toLocaleString()}</p>}
 		{item.status === "pending" && <div className="space-y-2">
 			<label className="block text-sm">Rejection reason
 				<textarea value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} disabled={busy !== null} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" />
@@ -32,6 +33,6 @@ function RequestItem({ item, technicianId, refresh, notify }: { item: History[nu
 		</div>}
 	</li>;
 }
-export function ServiceRequestReview({ technicianId, assignments, history, refresh, notify }: { technicianId: string; assignments: string[]; history: History; refresh: () => Promise<void>; notify: (type: "success" | "error", message: string) => void }) {
-	return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-6"><h2 className="text-lg font-bold">Services</h2><p>Assigned: {assignments.join(", ") || "None"}</p><h3 className="font-semibold">Request history</h3>{history.length ? <ul className="space-y-3">{history.map((item) => <RequestItem key={item.id} item={item} technicianId={technicianId} refresh={refresh} notify={notify} />)}</ul> : <p className="text-sm text-slate-600">No service requests.</p>}</section>;
+export function ServiceRequestReview({ technicianId, history, refresh, notify }: { technicianId: string; assignments: string[]; history: History; refresh: () => Promise<void>; notify: (type: "success" | "error", message: string) => void }) {
+	return <section className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-5"><h2 className="text-lg font-bold">Service requests</h2>{history.length ? <ul className="space-y-3">{[...history].sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending")).map((item) => <RequestItem key={item.id} item={item} technicianId={technicianId} refresh={refresh} notify={notify} />)}</ul> : <p className="text-sm text-slate-600">No service requests.</p>}</section>;
 }

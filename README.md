@@ -21,7 +21,7 @@ Map tiles are requested directly by the visitor's browser from that provider.
 For optional address autofill, set `REVERSE_GEOCODER_URL` in the server
 environment to the full `/reverse` URL of an approved Nominatim-compatible
 service. Use HTTPS (HTTP is accepted only on loopback for local development).
-The server sends the confirmed pin, not form or account details. Do not use
+The server sends the selected pin while previewing it, not form or account details. Do not use
 the public Nominatim instance for private address data; configure an approved
 provider or self-hosted service. With no endpoint, manual address entry works
 as before.

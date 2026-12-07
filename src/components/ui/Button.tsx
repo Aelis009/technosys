@@ -5,7 +5,10 @@ export type ButtonVariant =
 	| "secondary"
 	| "outline"
 	| "ghost"
-	| "danger";
+	| "danger"
+	| "controlWarning"
+	| "controlDanger"
+	| "controlPositive";
 
 export type ButtonSize = "sm" | "md" | "lg";
 
@@ -20,6 +23,12 @@ const variantStyles: Record<ButtonVariant, string> = {
 		"bg-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900 disabled:text-slate-400",
 	danger:
 		"bg-rose-600 text-white shadow-sm hover:bg-rose-700 active:bg-rose-800 disabled:bg-rose-300",
+	controlWarning:
+		"border border-amber-700 bg-amber-50 text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800",
+	controlDanger:
+		"border border-rose-700 bg-rose-50 text-rose-900 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-800",
+	controlPositive:
+		"border border-emerald-700 bg-emerald-50 text-emerald-950 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800",
 };
 
 const sizeStyles: Record<ButtonSize, string> = {
@@ -93,4 +102,3 @@ export function Button({
 		</button>
 	);
 }
-

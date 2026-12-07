@@ -16,11 +16,13 @@ export function AddressMapPicker({
 	onChange,
 	lookupPin,
 	disabled = false,
+	description = "Place a pin to preview nearby address details. Confirm to apply available suggestions; manually edited fields may be kept. You can edit the address afterwards.",
 }: {
 	value: AddressPin | null;
 	onChange: (pin: AddressPin | null, lookup?: AddressLookup) => void;
 	lookupPin?: (pin: AddressPin) => Promise<AddressLookup>;
 	disabled?: boolean;
+	description?: string;
 }) {
 	const reverseGeocode = useServerFn(reverseGeocodeTechnicianPin);
 	const [open, setOpen] = useState(false);
@@ -164,7 +166,7 @@ export function AddressMapPicker({
 				open={open}
 				onClose={() => setOpen(false)}
 				title="Pick an optional location"
-				description="Place a pin to preview nearby address details. You can edit any suggestions after confirming."
+				description={description}
 				size="xl"
 			>
 				{open && (

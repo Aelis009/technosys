@@ -126,10 +126,15 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 			if (path.endsWith("/src/server/features/technician/addressLookup.ts"))
 				return `
 				import { createServerFn } from "@tanstack/react-start";
-				export const reverseGeocodeTechnicianPin = createServerFn({ method: "POST" }).handler(async () => ({
-					status: "found", displayName: "34 Test Lane, Surat",
-					address: { houseNumber: "34", street: "Test Lane", area: "Test Area", city: "Surat", state: "Gujarat", pincode: "395010" },
-				}));
+				export const reverseGeocodeTechnicianPin = createServerFn({ method: "POST" }).validator(x => x).handler(async ({data}) => {
+				if (data.lon < 72.82) await new Promise(resolve => setTimeout(resolve, 1800));
+				return data.lon > 72.84 ? ({ status: "unavailable" }) : data.lat < 21.17 ? ({
+					status: "found", displayName: "Market Square, Example Town, Region",
+					address: { houseNumber: "", street: "", area: "Market Square", city: "Example Town", state: "", pincode: "123456" },
+				}) : ({
+					status: "found", displayName: "34 Test Lane, Pune",
+					address: { houseNumber: "34", street: "Test Lane", area: "Test Area", city: "Pune", state: "", pincode: "411001" },
+				}); });
 			`;
 			if (path.endsWith("/src/server/features/technician/contact-functions.ts"))
 				return `
@@ -354,8 +359,14 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 		);
 		await clickButton("Pick on map");
 		await waitFor("document.querySelector('dialog[open] .leaflet-marker-icon')");
-		await waitFor("document.body.innerText.includes('34 Test Lane, Surat')");
+		await waitFor("document.body.innerText.includes('34 Test Lane, Pune')");
 		const mapDialog = "document.querySelector('dialog[open] dialog[open]')";
+		await clickButton("Cancel", mapDialog);
+		assert.equal(await evaluate("document.querySelector('input[name=addressLine]').value"), "12 Garden Road");
+		assert.equal(await evaluate("document.querySelector('input[name=pincode]').value"), "395009");
+		await evaluate(`(() => { const input=document.querySelector('input[name=area]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'My edited area'); input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+		await clickButton("Pick on map");
+		await waitFor("document.querySelector('dialog[open] .leaflet-marker-icon')");
 		await evaluate(`(() => {
 			const map = document.querySelector('.leaflet-container');
 			const rect = map.getBoundingClientRect();
@@ -365,12 +376,62 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 		await clickButton("Confirm", mapDialog);
 		await waitFor(`!${mapDialog}`);
 		assert.equal(await evaluate("document.querySelector('input[name=addressLine]').value"), "34 Test Lane");
-		assert.equal(await evaluate("document.querySelector('input[name=pincode]').value"), "395010");
+		assert.equal(await evaluate("document.querySelector('input[name=pincode]').value"), "411001");
+		assert.equal(await evaluate("document.querySelector('input[name=city]').value"), "Pune");
+		assert.equal(await evaluate("document.querySelector('input[name=state]').value"), "Gujarat");
+		assert.equal(await evaluate("document.querySelector('input[name=area]').value"), "Test Area");
+		await evaluate(`(() => {
+			const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+			const area = document.querySelector('input[name=area]');
+			setValue.call(area, 'My edited area');
+			area.dispatchEvent(new Event('input', { bubbles: true }));
+			for (const name of ['addressLine', 'city', 'pincode']) {
+				const input = document.querySelector('input[name=' + name + ']');
+				setValue.call(input, {addressLine: 'Test Lane, Pune, Region, 411000, India', city: 'Typo', pincode: '411000'}[name]);
+				input.dispatchEvent(new Event('input', { bubbles: true }));
+			}
+		})()`);
+		assert.equal(await evaluate("document.querySelector('input[name=city]').value"), "Typo");
+		await clickButton("Pick on map");
+		await waitFor(`${mapDialog}?.innerText.includes('34 Test Lane, Pune')`);
+		await clickButton("Confirm", mapDialog);
+		await waitFor(`!${mapDialog}`);
+		assert.equal(await evaluate("document.querySelector('input[name=addressLine]').value"), "34 Test Lane");
+		assert.equal(await evaluate("document.querySelector('input[name=city]').value"), "Pune");
+		assert.equal(await evaluate("document.querySelector('input[name=pincode]').value"), "411001");
+		assert.equal(await evaluate("document.querySelector('input[name=area]').value"), "My edited area");
+		await clickButton("Pick on map");
+		await waitFor(mapDialog);
+		await waitFor("document.querySelector('.leaflet-container')");
+		await evaluate(`(() => { const map=document.querySelector('.leaflet-container'); const rect=map.getBoundingClientRect(); map.dispatchEvent(new MouseEvent('click', {bubbles:true, clientX:rect.left+rect.width/2, clientY:rect.bottom-5})); })()`);
+		await waitFor(`${mapDialog}?.innerText.includes('Market Square, Example Town, Region')`);
+		await clickButton("Confirm", mapDialog);
+		assert.equal(await evaluate("document.querySelector('input[name=addressLine]').value"), "Market Square");
+		assert.equal(await evaluate("document.querySelector('input[name=city]').value"), "Example Town");
+		assert.equal(await evaluate("document.querySelector('input[name=pincode]').value"), "123456");
+		assert.equal(await evaluate("document.querySelector('input[name=area]').value"), "Market Square");
+		assert.equal(await evaluate("document.querySelector('input[name=state]').value"), "Gujarat");
+		assert.equal(await evaluate("document.querySelector('input[name=name]').value"), "Anita Sharma");
+		await clickButton("Pick on map");
+		await waitFor(mapDialog);
+		await waitFor("document.querySelector('.leaflet-container')");
+		await evaluate(`(() => { const map=document.querySelector('.leaflet-container'); const rect=map.getBoundingClientRect(); map.dispatchEvent(new MouseEvent('click', {bubbles:true, clientX:rect.left+5, clientY:rect.top+rect.height/2})); })()`);
+		await evaluate("new Promise(resolve => setTimeout(resolve, 700))");
+		await evaluate(`(() => { const map=document.querySelector('.leaflet-container'); const rect=map.getBoundingClientRect(); map.dispatchEvent(new MouseEvent('click', {bubbles:true, clientX:rect.right-5, clientY:rect.top+rect.height/2})); })()`);
+		await waitFor("document.body.innerText.includes('Address unavailable for this pin')");
+		await evaluate("new Promise(resolve => setTimeout(resolve, 1500))");
+		assert.match(await evaluate(`${mapDialog}.innerText`), /Address unavailable for this pin/);
+		await clickButton("Confirm", mapDialog);
+		assert.equal(await evaluate("document.querySelector('input[name=city]').value"), "Example Town");
+		assert.equal(await evaluate("document.querySelector('input[name=area]').value"), "Market Square");
+		assert.match(await evaluate("document.body.innerText"), /Enter or check the address manually/);
 		await clickButton("Pick on map");
 		await waitFor(mapDialog);
 		await clickButton("Clear pin", mapDialog);
 		await clickButton("Confirm", mapDialog);
 		await waitFor("document.body.innerText.includes('Map pin cleared.')");
+		assert.equal(await evaluate("document.querySelector('input[name=addressLine]').value"), "Market Square");
+		assert.equal(await evaluate("document.querySelector('input[name=pincode]').value"), "123456");
 		await call("Input.dispatchKeyEvent", {
 			type: "keyDown",
 			key: "Escape",

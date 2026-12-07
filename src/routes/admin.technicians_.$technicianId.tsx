@@ -1,4 +1,5 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
@@ -6,8 +7,9 @@ import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { BankChangeReview } from "#/features/admin/technicians/BankChangeReview";
 import { IdentityChangeReview } from "#/features/admin/technicians/IdentityChangeReview";
+import { IdentityThumbnail } from "#/features/admin/technicians/IdentityThumbnail";
 import { ServiceRequestReview } from "#/features/admin/technicians/ServiceRequestReview";
-import { TechnicianControls } from "#/features/admin/technicians/TechnicianControls";
+import { TechnicianControlHistory, TechnicianControls } from "#/features/admin/technicians/TechnicianControls";
 import { getTechnicianControlHistory } from "#/server/features/admin/technician-controls";
 import { getTechnicianServiceHistory } from "#/server/features/technician/service-requests";
 import { getAdminBankChanges, getAdminIdentityChanges } from "#/server/features/technician/replacement-functions";
@@ -91,7 +93,7 @@ function TechnicianRequestDetail() {
 			try {
 				await router.invalidate();
 			} catch {
-				setMessage("Review completed. Refresh the page to update the request.");
+				setMessage(result.success ? "Review completed. Refresh the page to update the request." : "The page could not be refreshed. Reload the page.");
 			}
 		} catch {
 			notify("error", "Unable to review this application. Please try again.");
@@ -100,46 +102,41 @@ function TechnicianRequestDetail() {
 		}
 	}
 	return (
-		<AdminLayout user={entry.user} pageTitle="Technician request">
+		<AdminLayout user={entry.user} pageTitle="Technician details">
 			<Toast message={toast} onDismiss={dismissToast} />
 			<a
 				href={`/admin/technicians?${query}`}
-				className="mb-5 inline-block font-semibold text-brand-700 underline"
+				className="mb-5 inline-flex items-center gap-2 font-semibold text-brand-700 underline"
 			>
-				← Back to requests
+				<ArrowLeft aria-hidden="true" size={16} /> Back to requests
 			</a>
 			{!request ? (
 				<p role="alert">Technician request not found.</p>
 			) : (
-				<div className="grid gap-5 lg:grid-cols-3">
-					<div className="space-y-5 lg:col-span-2">
-						<TechnicianControls technicianId={request.id} status={request.status} activeStatus={request.activeStatus} suspensionReason={request.suspensionReason} archivedAt={request.archivedAt} archiveReason={request.archiveReason} grants={request.grants} history={controlHistory} refresh={async () => { await router.invalidate(); }} notify={notify} />
-						<ServiceRequestReview technicianId={request.id} assignments={request.categories} history={serviceHistory} refresh={async () => { await router.invalidate(); }} notify={notify} />
-						<section className="rounded-xl border border-slate-200 bg-white p-6">
-							<div className="mb-5 flex items-center gap-4">
-								{request.hasPhoto ? (
-									<img
-										src={`/api/technician/profile-photo/${request.id}`}
-										alt=""
-										className="h-16 w-16 rounded-full object-cover"
-									/>
-								) : (
-									<span className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-50 text-xl font-bold text-brand-700">
-										{(request.name || "?").slice(0, 1).toUpperCase()}
-									</span>
-								)}
-								<div>
-									<h2 className="text-xl font-bold">
-										{request.name || "Unnamed"}
-									</h2>
-									<p className="capitalize text-slate-600">{request.status}</p>
-								</div>
+				<div className="space-y-5">
+					<header className="flex min-w-0 flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white p-5">
+						{request.hasPhoto ? <img src={`/api/technician/profile-photo/${request.id}`} alt="" className="h-16 w-16 rounded-full object-cover" /> : <span className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-50 text-xl font-bold text-brand-700">{(request.name || "?").slice(0, 1).toUpperCase()}</span>}
+						<div className="min-w-0 flex-1 break-words"><h1 className="text-xl font-bold">{request.name || "Unnamed"}</h1><p className="text-sm text-slate-600">Application: <span className="capitalize">{request.status}</span> · Account: <span className="capitalize">{request.archivedAt ? "archived" : request.activeStatus}</span></p>
+							{request.reason && <p className="mt-1 text-sm">Application reason: {request.reason}</p>}
+						</div>
+						{request.status === "pending" && <div className="w-full border-t border-slate-100 pt-4">
+							<label htmlFor="reason" className="text-sm font-medium">Rejection reason (required when rejecting)</label>
+							<textarea id="reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" />
+							<div className="mt-3 flex flex-wrap gap-2">
+								<button type="button" disabled={busy !== null || request.documents.length === 0} aria-busy={busy === "approved" || undefined} onClick={() => void review("approved")} className="rounded-lg bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-50">{busy === "approved" ? "Approving…" : "Approve application"}</button>
+								<button type="button" disabled={busy !== null} aria-busy={busy === "rejected" || undefined} onClick={() => void review("rejected")} className="rounded-lg border border-red-700 px-4 py-2 font-semibold text-red-700 disabled:opacity-50">{busy === "rejected" ? "Rejecting…" : "Reject application"}</button>
 							</div>
+							{request.documents.length === 0 && <p className="mt-2 text-sm text-slate-600">Identity proof is required to approve.</p>}
+						</div>}
+						{message && <output className="block w-full">{message}</output>}
+					</header>
+					<div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
+						<section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5">
+							<h2 className="mb-4 text-lg font-bold">Account details</h2>
 							<dl className="grid gap-4 sm:grid-cols-2">
 								{[
 									["Email", request.email],
 									["Phone", request.mobile],
-									["Category", request.categories.join(", ")],
 									["Date of birth", request.dateOfBirth],
 									["Gender", request.gender],
 									[
@@ -169,7 +166,7 @@ function TechnicianRequestDetail() {
 									["Account holder", request.bank?.accountHolderName],
 									["IFSC", request.bank?.ifscCode],
 								].map(([label, value]) => (
-									<div key={label}>
+									<div key={label} className="min-w-0 break-words">
 										<dt className="text-sm text-slate-500">{label}</dt>
 										<dd className="font-medium">{value || "—"}</dd>
 									</div>
@@ -190,104 +187,44 @@ function TechnicianRequestDetail() {
 								</p>
 							)}
 						</section>
-						<section className="rounded-xl border border-slate-200 bg-white p-6">
+						<TechnicianControls technicianId={request.id} technicianName={request.name || "Unnamed"} status={request.status} activeStatus={request.activeStatus} suspensionReason={request.suspensionReason} archivedAt={request.archivedAt} archiveReason={request.archiveReason} grants={request.grants} history={controlHistory} refresh={async () => { await router.invalidate(); }} notify={notify} />
+					</div>
+					<div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
+						<div className="min-w-0 space-y-5">
+						<ServiceRequestReview technicianId={request.id} assignments={request.categories} history={serviceHistory} refresh={async () => { await router.invalidate(); }} notify={notify} />
+						<section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5">
+							<h2 className="mb-3 text-lg font-bold">Bank replacement requests</h2>
+							{bankChanges.length ? <ul className="space-y-3">{[...bankChanges].sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending")).map((change) => <BankChangeReview key={change.id} change={change}
+								refresh={async () => { await router.invalidate(); }}
+								notify={notify} />)}</ul> : <p className="text-sm text-slate-600">No bank replacements.</p>}
+						</section>
+						<TechnicianControlHistory history={controlHistory} />
+						</div>
+						<div className="min-w-0 space-y-5">
+						<section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5">
 							<h2 className="mb-3 text-lg font-bold">Identity documents</h2>
 							{currentIdentity && <p className="mb-3 text-sm text-slate-600">Showing the current approved identity proof.</p>}
 							{displayedIdentityDocuments.length ? (
 								<ul className="space-y-3">
 									{displayedIdentityDocuments.map((document) => (
 										<li key={document.id}>
-											<a
-												className="font-semibold text-brand-700 underline"
-												href={document.url}
-												target="_blank"
-												rel="noreferrer"
-											>
-												View {document.type}
-											</a>{" "}
-											<span className="capitalize text-slate-600">
-												({document.status})
-											</span>
-											<img
-												src={document.url}
-												alt={`${document.type} submitted for identity review`}
-												loading="lazy"
-												className="mt-2 max-h-64 max-w-full rounded-lg object-contain"
-											/>
+											<p className="mb-2 capitalize text-slate-600">{document.type} · {document.status}</p>
+											<IdentityThumbnail url={document.url} label={`${document.type} submitted for identity review`} />
 										</li>
 									))}
 								</ul>
 							) : (
-								<p>No identity documents available.</p>
+								<p className="text-sm text-slate-600">No identity documents available.</p>
 							)}
 						</section>
-						<section className="rounded-xl border border-slate-200 bg-white p-6">
+						<section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5">
 							<h2 className="mb-3 text-lg font-bold">Identity replacement requests</h2>
-							{identityChanges.length ? <ul className="space-y-3">{identityChanges.map((change) => <IdentityChangeReview key={change.id} change={change}
+							{identityChanges.length ? <ul className="space-y-3">{[...identityChanges].sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending")).map((change) => <IdentityChangeReview key={change.id} change={change}
 								refresh={async () => { await router.invalidate(); }}
-								notify={notify} />)}</ul> : <p>No identity replacements.</p>}
+								notify={notify} />)}</ul> : <p className="text-sm text-slate-600">No identity replacements.</p>}
 						</section>
-						<section className="rounded-xl border border-slate-200 bg-white p-6">
-							<h2 className="mb-3 text-lg font-bold">Bank replacement requests</h2>
-							{bankChanges.length ? <ul className="space-y-3">{bankChanges.map((change) => <BankChangeReview key={change.id} change={change}
-								refresh={async () => { await router.invalidate(); }}
-								notify={notify} />)}</ul> : <p>No bank replacements.</p>}
-						</section>
+						</div>
 					</div>
-					<section className="h-fit rounded-xl border border-slate-200 bg-white p-6">
-						<h2 className="mb-3 text-lg font-bold">Review</h2>
-						{request.status === "pending" ? (
-							<>
-								<label htmlFor="reason" className="text-sm font-medium">
-									Rejection reason
-								</label>
-								<textarea
-									id="reason"
-									value={reason}
-									onChange={(event) => setReason(event.target.value)}
-									maxLength={1000}
-									className="mt-2 block w-full rounded-lg border border-slate-300 p-3"
-									placeholder="Required when rejecting"
-								/>
-								<div className="mt-4 flex flex-wrap gap-2">
-									<button
-										type="button"
-										disabled={busy !== null || request.documents.length === 0}
-										aria-busy={busy === "approved" || undefined}
-										onClick={() => void review("approved")}
-										className="rounded-lg bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
-									>
-										{busy === "approved" ? "Approving…" : "Approve"}
-									</button>
-									<button
-										type="button"
-										disabled={busy !== null}
-										aria-busy={busy === "rejected" || undefined}
-										onClick={() => void review("rejected")}
-										className="rounded-lg border border-red-700 px-4 py-2 font-semibold text-red-700 disabled:opacity-50"
-									>
-										{busy === "rejected" ? "Rejecting…" : "Reject"}
-									</button>
-								</div>
-							</>
-						) : (
-							<>
-								<p className="capitalize">{request.status}</p>
-								{request.reason && (
-									<p className="mt-2">Reason: {request.reason}</p>
-								)}
-								<p className="mt-2 text-sm text-slate-600">
-									Reviewer: {request.reviewer || "Unavailable"}
-									<br />
-									Reviewed:{" "}
-									{request.reviewedAt
-										? new Date(request.reviewedAt).toLocaleString()
-										: "Unavailable"}
-								</p>
-							</>
-						)}
-						{message && <output className="mt-4 block">{message}</output>}
-					</section>
 				</div>
 			)}
 		</AdminLayout>

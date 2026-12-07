@@ -155,7 +155,6 @@ function TechnicianProfile() {
 	const [detailsBusy, setDetailsBusy] = useState(false);
 	const [detailsValidation, setDetailsValidation] = useState("");
 	const [addressDraft, setAddressDraft] = useState<AddressDraft | null>(null);
-	const [editedAddressFields, setEditedAddressFields] = useState<Partial<Record<AddressField, true>>>({});
 	const [pin, setPin] = useState<AddressPin | null>();
 	const [mapFeedback, setMapFeedback] = useState("");
 	const [photoOpen, setPhotoOpen] = useState(false);
@@ -166,25 +165,46 @@ function TechnicianProfile() {
 	const { toast, notify, dismissToast } = useToast();
 
 	function selectAddressPin(next: AddressPin | null, result?: AddressLookup) {
-		const current = pin === undefined ? profile?.pin : pin;
+		const previousPin = pin === undefined ? profile?.pin : pin;
+		const samePin = !!next && !!previousPin &&
+			next.lat.toFixed(7) === previousPin.lat.toFixed(7) &&
+			next.lon.toFixed(7) === previousPin.lon.toFixed(7);
 		setPin(next);
-		if (next && result?.status === "found") {
+		if (next && result?.status === "found" && addressDraft) {
 			const { houseNumber, street, area, city, state, pincode } = result.address;
+			const administrativeParts = new Set(
+				[city, state, pincode].filter(Boolean).map((value) => value.toLowerCase()),
+			);
+			const localLabel = result.displayName.split(",")[0]?.trim() ?? "";
+			const shortLabel = localLabel &&
+				!administrativeParts.has(localLabel.toLowerCase()) &&
+				!/\b(?:district|county|taluk|taluka|tehsil)\b/i.test(localLabel)
+				? localLabel : "";
 			const suggestions = {
-				addressLine: [houseNumber, street].filter(Boolean).join(" "),
+				addressLine: street
+					? [houseNumber, street].filter(Boolean).join(" ")
+					: (shortLabel || area).slice(0, 550),
 				area, city, state, pincode,
 			};
-			const moved = next.lat !== current?.lat || next.lon !== current?.lon;
-			setAddressDraft((draft) => {
-				if (!draft) return draft;
-				return addressFields.reduce((updated, [key]) => {
-					if (!editedAddressFields[key] && suggestions[key] && (moved || !draft[key].trim())) {
-						updated[key] = suggestions[key];
-					}
-					return updated;
-				}, { ...draft });
-			});
-			setMapFeedback("Review the suggested address before saving.");
+			const updated = { ...addressDraft };
+			let applied = false;
+			let preserved = false;
+			for (const [key] of addressFields) {
+				const pastedFullAddress = key === "addressLine" &&
+					addressDraft.addressLine.split(",").slice(1).some((part) => /^[1-9]\d{5}$/.test(part.trim()));
+				if (!suggestions[key]) continue;
+				if (samePin && addressDraft[key].trim() && !pastedFullAddress &&
+					(key === "addressLine" || key === "area")) {
+					preserved = true;
+					continue;
+				}
+				updated[key] = suggestions[key];
+				applied = true;
+			}
+			setAddressDraft(updated);
+			setMapFeedback(
+				`${applied ? "Available address suggestions applied." : "No additional address details were filled."}${preserved ? " Street or area details were kept for the same pin." : ""}${!city ? " City could not be determined; check it manually." : ""} Review the address before saving.`,
+			);
 		} else {
 			setMapFeedback(next ? "Pin selected. Enter or check the address manually." : "Map pin cleared.");
 		}
@@ -456,7 +476,6 @@ function TechnicianProfile() {
 											state: profile.state,
 											pincode: profile.pincode,
 										} : null);
-										setEditedAddressFields({});
 										setPin(undefined);
 										setMapFeedback("");
 										setDetailsKey((key) => key + 1);
@@ -655,6 +674,7 @@ function TechnicianProfile() {
 								value={(pin === undefined ? profile.pin : pin) ?? null}
 								onChange={selectAddressPin}
 								disabled={detailsBusy}
+								description="Confirm to fill available address details. For the same pin, your street and area are kept where possible. You can edit all fields afterwards."
 							/>
 							<output className="text-sm text-slate-600">
 								{mapFeedback || "Optional. Pick a location for suggestions, or type your address below."}
@@ -669,7 +689,6 @@ function TechnicianProfile() {
 									onChange={(event) => {
 										const value = event.currentTarget.value;
 										setAddressDraft({ ...addressDraft, [key]: value });
-										setEditedAddressFields((fields) => ({ ...fields, [key]: true }));
 									}}
 									required
 									inputMode={key === "pincode" ? "numeric" : undefined}
