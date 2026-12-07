@@ -11,10 +11,9 @@ import { ContactEditor } from "#/features/technician/ContactEditor";
 import { BankEditor } from "#/features/technician/BankEditor";
 import { IdentityEditor } from "#/features/technician/IdentityEditor";
 import { ServiceRequests } from "#/features/technician/ServiceRequests";
-import { getOwnServiceRequests } from "#/server/features/technician/service-requests";
-import { getOwnBankChanges, getOwnIdentityChanges } from "#/server/features/technician/replacement-functions";
 import { getRouteEntry } from "#/server/auth/state";
-import { getOwnTechnicianCategories, getOwnTechnicianProfile, saveOwnTechnicianProfile } from "#/server/features/technician/profile";
+import { saveOwnTechnicianProfile } from "#/server/features/technician/profile";
+import { getTechnicianProfilePage } from "#/server/features/technician/profile-page";
 import { technicianBasicDetailsSchema } from "#/server/features/technician/profileModel";
 
 export const Route = createFileRoute("/technician/profile")({
@@ -27,13 +26,7 @@ export const Route = createFileRoute("/technician/profile")({
 		entry.status === "authenticated" &&
 		entry.user.roles.includes("technician") &&
 			entry.profile
-			? Promise.all([
-				getOwnTechnicianProfile().catch(() => null),
-				entry.eligible ? getOwnTechnicianCategories().catch(() => null) : null,
-				getOwnBankChanges().catch(() => null),
-				getOwnIdentityChanges().catch(() => null),
-				getOwnServiceRequests().catch(() => null),
-			])
+			? getTechnicianProfilePage().catch(() => null)
 			: null,
 	component: TechnicianProfile,
 });

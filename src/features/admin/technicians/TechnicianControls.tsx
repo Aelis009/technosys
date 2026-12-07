@@ -29,7 +29,9 @@ function Action({ technicianId, action, label, grantId, refresh, notify }: Pick<
 			const result = await changeTechnicianControl({ data: { technicianId, action, grantId, reason } });
 			notify(result.success ? "success" : "error", result.success ? `${label} completed.` : "This action is no longer available. Refresh and try again.");
 			if (result.success) setReason("");
-			await refresh();
+			await refresh().catch(() => notify("error", result.success
+				? `${label} completed, but the page could not be refreshed. Reload the page.`
+				: "The page could not be refreshed. Reload the page."));
 		} catch { notify("error", `Unable to ${label.toLowerCase()}.`); }
 		finally { setBusy(false); }
 	}

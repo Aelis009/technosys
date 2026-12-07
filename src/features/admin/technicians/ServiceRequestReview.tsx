@@ -13,7 +13,9 @@ function RequestItem({ item, technicianId, refresh, notify }: { item: History[nu
 		try {
 			const result = await reviewServiceRequest({ data: { technicianId, requestId: item.id, decision, reason } });
 			notify(result.success ? "success" : "error", result.success ? `Service request ${decision}.` : "Request is stale or no longer eligible.");
-			await refresh();
+			await refresh().catch(() => notify("error", result.success
+				? "Service request reviewed, but the page could not be refreshed. Reload the page."
+				: "The page could not be refreshed. Reload the page."));
 		} catch { notify("error", "Unable to review the service request."); }
 		finally { setBusy(null); }
 	}

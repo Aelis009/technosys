@@ -55,7 +55,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 		return next;
 	}, [get]);
 	useEffect(() => { refresh().catch(() => setFeedback((current) => ({ ...current, load: { error: "Unable to load your profile." } }))); }, [refresh]);
-	async function run(key: string, locks: string[], action: () => Promise<unknown>, success?: string) {
+	async function run(key: string, locks: string[], action: () => Promise<unknown>, success?: string, refreshProfile = true) {
 		if (locks.some((lock) => held.current.has(lock))) return;
 		for (const lock of locks) held.current.add(lock);
 		setPending((current) => ({ ...current, [key]: true }));
@@ -66,10 +66,12 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 				if (key === "email-send") setFeedback((current) => ({ ...current, [key]: { notice: success } }));
 				else notify("success", success);
 			}
-			try {
-				await refresh();
-			} catch {
-				setFeedback((current) => ({ ...current, load: { error: "Changes saved, but your profile could not be refreshed. Reload the page." } }));
+			if (refreshProfile) {
+				try {
+					await refresh();
+				} catch {
+					setFeedback((current) => ({ ...current, load: { error: "Changes saved, but your profile could not be refreshed. Reload the page." } }));
+				}
 			}
 		} catch (e) {
 			if (key === "email-verify" || (key === "email-send" && e instanceof Error && e.message === "Please wait before requesting another code.")) {
@@ -171,7 +173,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 					<div className="flex items-start gap-3"><div className="rounded-xl bg-blue-50 p-2.5 text-blue-700"><Mail className="h-5 w-5" aria-hidden="true" /></div><div className="min-w-0"><h2 className="text-lg font-bold">Invoice email</h2><p className="mt-1 text-sm leading-5 text-slate-500">Where we'll send your invoices.</p></div></div>
 					<div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-xs font-medium text-slate-500">Current email</p><div className="mt-1 flex flex-wrap items-center gap-2"><p className="min-w-0 break-all text-sm font-semibold text-slate-800">{profile.email || "No email added"}</p><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${profile.email && profile.isEmailVerified ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800"}`}>{profile.email && profile.isEmailVerified ? "Verified" : "Not verified"}</span></div></div>
 					<p className="mt-4 text-xs leading-5 text-slate-500">Your existing verified email stays unchanged until you verify a new one.</p>
-					<form onSubmit={(e) => { e.preventDefault(); void run("email-send", ["email"], async () => { await requestEmail({ data: { email } }); setSentEmail(email.trim().toLowerCase()); setCode(""); }, "Verification code sent."); }} className="mt-4 space-y-3">
+					<form onSubmit={(e) => { e.preventDefault(); void run("email-send", ["email"], async () => { await requestEmail({ data: { email } }); setSentEmail(email.trim().toLowerCase()); setCode(""); }, "Verification code sent.", false); }} className="mt-4 space-y-3">
 						<FormField id="invoice-email-input" label={profile.email ? "New email address" : "Email address"}><TextInput id="invoice-email-input" type="email" autoComplete="email" maxLength={255} required disabled={emailBusy} value={email} placeholder="you@example.com" onChange={(e) => { setEmail(e.target.value); setSentEmail(""); }} /></FormField>
 						<Button type="submit" variant="outline" isLoading={pending["email-send"]} disabled={!!pending["email-verify"]}>{sentEmail ? "Resend code" : "Send verification code"}</Button>
 						{message("email-send")}

@@ -24,22 +24,12 @@ export const getOwnBankChanges = createServerFn({ method: "GET" }).handler(async
 	const { requireRole, AuthorizationError } = await import("../../auth/session.ts");
 	const user = await requireRole("technician");
 	const { db } = await import("../../../db/index.ts");
-	const { technicianProfiles, technicianBankDetails: bank, technicianProfileChangeRequests: changes } = await import("../../../db/schema.ts");
-	const { and, desc, eq } = await import("drizzle-orm");
+	const { technicianProfiles } = await import("../../../db/schema.ts");
+	const { eq } = await import("drizzle-orm");
 	const [profile] = await db.select({ id: technicianProfiles.id }).from(technicianProfiles).where(eq(technicianProfiles.userId, user.id)).limit(1);
 	if (!profile) throw new AuthorizationError();
-	const [current] = await db.select({ holder: bank.accountHolderName, account: bank.accountNumberEncrypted, ifsc: bank.ifscCode }).from(bank).where(eq(bank.technicianId, profile.id)).limit(1);
-	const rows = await db.select({ id: changes.id, status: changes.status, holder: changes.accountHolderName, lastFour: changes.accountLastFour,
-		ifsc: changes.ifscCode, reason: changes.rejectionReason, createdAt: changes.createdAt, reviewedAt: changes.reviewedAt })
-		.from(changes).where(and(eq(changes.technicianId, profile.id), eq(changes.kind, "bank"))).orderBy(desc(changes.createdAt));
-	let lastFour: string | null = null;
-	if (current) {
-		try {
-			const { decryptAccountNumber } = await import("./auth.ts");
-			lastFour = decryptAccountNumber(current.account).slice(-4);
-		} catch { /* Never expose ciphertext or plaintext if decryption fails. */ }
-	}
-	return { current: current ? { holder: current.holder, ifsc: current.ifsc, lastFour } : null, requests: rows };
+	const { readBankChanges } = await import("./profile-page.server.ts");
+	return readBankChanges(profile.id);
 });
 
 export const getAdminBankChanges = createServerFn({ method: "GET" })
@@ -75,12 +65,12 @@ export const getOwnIdentityChanges = createServerFn({ method: "GET" }).handler(a
 	const { requireRole, AuthorizationError } = await import("../../auth/session.ts");
 	const user = await requireRole("technician");
 	const { db } = await import("../../../db/index.ts");
-	const { technicianProfiles, technicianProfileChangeRequests: changes } = await import("../../../db/schema.ts");
-	const { and, desc, eq } = await import("drizzle-orm");
+	const { technicianProfiles } = await import("../../../db/schema.ts");
+	const { eq } = await import("drizzle-orm");
 	const [profile] = await db.select({ id: technicianProfiles.id }).from(technicianProfiles).where(eq(technicianProfiles.userId, user.id)).limit(1);
 	if (!profile) throw new AuthorizationError();
-	return db.select({ id: changes.id, status: changes.status, isCurrent: changes.isCurrent, reason: changes.rejectionReason, createdAt: changes.createdAt, reviewedAt: changes.reviewedAt })
-		.from(changes).where(and(eq(changes.technicianId, profile.id), eq(changes.kind, "identity"))).orderBy(desc(changes.createdAt));
+	const { readIdentityChanges } = await import("./profile-page.server.ts");
+	return readIdentityChanges(profile.id);
 });
 
 export const getAdminIdentityChanges = createServerFn({ method: "GET" })

@@ -18,22 +18,8 @@ export const getOwnTechnicianProfile = createServerFn({ method: "GET" }).handler
 	const { setResponseHeader } = await import("@tanstack/react-start/server");
 	setResponseHeader("Cache-Control", "private, no-store");
 	const { user, profile } = await ownProfile();
-	const { db } = await import("../../../db/index.ts");
-	const { addresses, technicianProfiles } = await import("../../../db/schema.ts");
-	const { and, eq } = await import("drizzle-orm");
-	const [details] = await db.select({
-		gender: technicianProfiles.gender,
-		dateOfBirth: technicianProfiles.dateOfBirth,
-	}).from(technicianProfiles).where(eq(technicianProfiles.id, profile.id)).limit(1);
-	const [address] = await db.select({
-		addressLine: addresses.addressLine, area: addresses.area, city: addresses.city,
-		state: addresses.state, pincode: addresses.pincode,
-	}).from(addresses).where(and(eq(addresses.userId, user.id), eq(addresses.isDefault, true))).limit(1);
-	return {
-		name: user.name ?? "", email: user.email ?? "", mobile: user.mobile ?? "", gender: details?.gender ?? "", dateOfBirth: details?.dateOfBirth ?? "",
-		addressLine: address?.addressLine ?? "", area: address?.area ?? "", city: address?.city ?? "",
-		state: address?.state ?? "", pincode: address?.pincode ?? "",
-	};
+	const { readProfile } = await import("./profile-page.server.ts");
+	return readProfile({ user, profile });
 });
 
 export const saveOwnTechnicianProfile = createServerFn({ method: "POST" })
@@ -82,21 +68,6 @@ export const getOwnTechnicianCategories = createServerFn({
 		"../../auth/guards.ts"
 	);
 	const user = await requireApprovedActiveTechnician();
-	const { db } = await import("../../../db/index.ts");
-	const { serviceCategories, technicianServiceCategories } = await import(
-		"../../../db/schema.ts"
-	);
-	const { and, eq } = await import("drizzle-orm");
-	const rows = await db
-		.select({ name: serviceCategories.name })
-		.from(technicianServiceCategories)
-		.innerJoin(
-			serviceCategories,
-			eq(serviceCategories.id, technicianServiceCategories.categoryId),
-		)
-		.where(
-			and(eq(technicianServiceCategories.technicianId, user.technicianProfileId), eq(technicianServiceCategories.isEnabled, true)),
-		)
-		.orderBy(serviceCategories.name);
-	return rows.map(({ name }) => name);
+	const { readCategories } = await import("./profile-page.server.ts");
+	return readCategories(user.technicianProfileId);
 });

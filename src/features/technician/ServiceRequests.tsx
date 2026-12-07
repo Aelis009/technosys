@@ -13,7 +13,9 @@ export function ServiceRequests({ data, refresh, notify }: { data: Data; refresh
 			const result = await submitServiceRequest({ data: { categoryId } });
 			if (!result.success) notify("error", "This category is no longer eligible or already requested. Refresh and try again.");
 			else { setCategoryId(""); notify("success", "Service request submitted."); }
-			await refresh();
+			await refresh().catch(() => notify("error", result.success
+				? "Service request submitted, but the page could not be refreshed. Reload the page."
+				: "The page could not be refreshed. Reload the page."));
 		} catch { notify("error", "Unable to submit the service request."); }
 		finally { setBusy(false); }
 	}

@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { csrfMiddleware } from "../../auth/csrfMiddleware.ts";
 
@@ -21,17 +21,11 @@ export const getOwnServiceRequests = createServerFn({ method: "GET" }).handler(a
 	const { requireRole, AuthorizationError } = await import("../../auth/session.ts");
 	const user = await requireRole("technician");
 	const { db } = await import("../../../db/index.ts");
-	const { technicianServiceRequests: r, serviceCategories: c, technicianServiceCategories: grants, technicianProfiles: p } = await import("../../../db/schema.ts");
+	const { technicianProfiles: p } = await import("../../../db/schema.ts");
 	const [profile] = await db.select().from(p).where(eq(p.userId, user.id)).limit(1);
 	if (!profile) throw new AuthorizationError();
-	const [history, categories, assigned] = await Promise.all([
-		db.select({ id: r.id, name: c.name, status: r.status, reason: r.rejectionReason, createdAt: r.createdAt, reviewedAt: r.reviewedAt }).from(r).innerJoin(c, eq(c.id, r.categoryId)).where(eq(r.technicianId, profile.id)).orderBy(desc(r.createdAt)),
-		db.select({ id: c.id, name: c.name }).from(c).where(eq(c.isActive, true)).orderBy(c.name),
-		db.select({ id: c.id, name: c.name, isEnabled: grants.isEnabled, disabledReason: grants.disabledReason }).from(grants).innerJoin(c, eq(c.id, grants.categoryId)).where(eq(grants.technicianId, profile.id)).orderBy(c.name),
-	]);
-	const pending = await db.select({ categoryId: r.categoryId }).from(r).where(and(eq(r.technicianId, profile.id), eq(r.status, "pending")));
-	const unavailable = new Set([...assigned.map((x) => x.id), ...pending.map((x) => x.categoryId)]);
-	return { history, assigned: profile.verificationStatus === "approved" ? assigned : [], eligible: !profile.archivedAt && profile.verificationStatus === "approved" && profile.activeStatus === "active", available: categories.filter((c) => !unavailable.has(c.id)) };
+	const { readServiceRequests } = await import("./profile-page.server.ts");
+	return readServiceRequests(profile);
 });
 
 export const submitServiceRequest = createServerFn({ method: "POST" }).middleware([csrfMiddleware])
