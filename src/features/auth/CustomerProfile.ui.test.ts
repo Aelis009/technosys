@@ -140,6 +140,7 @@ test("customer profile fits laptop and mobile and opens the address form", { ski
 			assert.equal(await evaluate(`new Promise(resolve => {let n=0; const check=()=>{if(document.querySelector('.leaflet-marker-icon'))return resolve(true); if(++n>100)return resolve(false); setTimeout(check,100)}; check()})`), true);
 			await evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent.trim()==='Cancel' && b.closest('dialog').innerText.includes('Selected address')).click()`);
 			await evaluate(`document.querySelector('dialog[open] button[aria-label="Close modal"]').click()`);
+			assert.equal(await evaluate(`new Promise(resolve => { let n=0; const check=()=>{ if(!document.querySelector('dialog[open]')) return setTimeout(() => resolve(true), 100); if(++n>100) return resolve(false); setTimeout(check,50); }; check(); })`), true);
 		}
 		assert.equal(await evaluate(`(document.querySelector('#saved-addresses button')?.click(), true)`), true);
 		assert.equal(await evaluate(`new Promise(resolve => setTimeout(() => resolve(!!document.querySelector('dialog[open] input#address-label')), 200))`), true);
@@ -216,6 +217,8 @@ test("customer profile fits laptop and mobile and opens the address form", { ski
 	assert.equal(await evaluate(`[...document.querySelectorAll('#account-details button')].find(b=>b.textContent.trim()==='Save name').disabled`), false);
 	await release("photo-remove");
 	await waitFor(`document.body.innerText.includes('Photo removed.')`);
+	await evaluate(`document.querySelector('button[aria-label="Dismiss notification"]').click()`);
+	await waitFor(`!document.body.innerText.includes('Photo removed.')`);
 	await evaluate(`[...document.querySelectorAll('#saved-addresses article')].find(a=>a.innerText.includes('Office')).querySelector('button:nth-of-type(2)').click()`);
 	await waitFor(`[...document.querySelectorAll('#saved-addresses article')].find(a=>a.innerText.includes('Office')).querySelector('[aria-busy="true"]')`);
 	assert.equal(await evaluate(`[...document.querySelectorAll('#saved-addresses article')].find(a=>a.innerText.includes('Shop')).querySelector('button').disabled`), false);
@@ -223,8 +226,12 @@ test("customer profile fits laptop and mobile and opens the address form", { ski
 	await waitFor(`[...document.querySelectorAll('#saved-addresses article')].find(a=>a.innerText.includes('Shop')).querySelector('[aria-busy="true"]')`);
 	assert.equal(await evaluate(`document.querySelector('#account-details button[type=submit]').disabled`), false);
 	await release("address-remove");
+	await waitFor(`document.body.innerText.includes('Address removed.')`);
 	await release("address-default");
-	await waitFor(`document.body.innerText.includes('Address removed.') && document.body.innerText.includes('Default address updated.')`);
+	await evaluate(`document.querySelector('button[aria-label="Dismiss notification"]').click()`);
+	await waitFor(`document.body.innerText.includes('Default address updated.')`);
+	await evaluate(`document.querySelector('button[aria-label="Dismiss notification"]').click()`);
+	await waitFor(`!document.body.innerText.includes('Default address updated.')`);
 	await evaluate(`document.querySelector('#saved-addresses > div button').click()`);
 	await waitFor(`document.querySelector('dialog[open] #address-label')`);
 	await evaluate(`(() => {for(const [key,value] of Object.entries({label:'Home',addressLine:'Manual',city:'Surat',state:'Gujarat',pincode:'395001'})){const i=document.querySelector('#address-'+key); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,value); i.dispatchEvent(new Event('input',{bubbles:true}))} document.querySelector('dialog[open] form').requestSubmit()})()`);

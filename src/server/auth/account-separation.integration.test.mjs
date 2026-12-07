@@ -1,7 +1,7 @@
 // Run with node --import tsx --experimental-test-module-mocks --test ...
 // PGlite path must point to an independently installed dist/index.js.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { mock, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -16,22 +16,11 @@ test("isolated application account separation", {
 	const { PGlite } = await import(pathToFileURL(pglite).href);
 	const sandbox = new PGlite();
 	t.after(() => sandbox.close());
-	for (const name of [
-		"0000_cheerful_triton",
-		"0001_steady_silver_fox",
-		"0002_technician_address_line",
-		"0003_powerful_gorgon",
-		"0004_fractional_subcategory_coins",
-		"0005_technician_availability",
-		"0006_technician_subscription_packages",
-		"0007_plain_selene",
-	]) {
-		await sandbox.exec(
-			await readFile(
-				new URL(`../../../drizzle/${name}.sql`, import.meta.url),
-				"utf8",
-			),
-		);
+	const migrationDir = new URL("../../../drizzle/", import.meta.url);
+	for (const file of (await readdir(migrationDir))
+		.filter((name) => /^\d{4}_.+\.sql$/.test(name))
+		.sort()) {
+		await sandbox.exec(await readFile(new URL(file, migrationDir), "utf8"));
 	}
 	const client = new pg.Client();
 	Object.assign(client, {
