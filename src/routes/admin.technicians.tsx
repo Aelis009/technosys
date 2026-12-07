@@ -52,6 +52,7 @@ function TechnicianRequests() {
 
 	return (
 		<AdminLayout user={entry.user} pageTitle="Technician requests">
+			<a href="/admin/technicians/service-requests" className="mb-4 inline-block font-semibold text-brand-700 underline">Service Requests →</a>
 			<p className="mb-5 text-slate-600">
 				Review technician applications and verification status.
 			</p>

@@ -10,6 +10,8 @@ import { useLogout } from "#/features/auth/useLogout";
 import { ContactEditor } from "#/features/technician/ContactEditor";
 import { BankEditor } from "#/features/technician/BankEditor";
 import { IdentityEditor } from "#/features/technician/IdentityEditor";
+import { ServiceRequests } from "#/features/technician/ServiceRequests";
+import { getOwnServiceRequests } from "#/server/features/technician/service-requests";
 import { getOwnBankChanges, getOwnIdentityChanges } from "#/server/features/technician/replacement-functions";
 import { getRouteEntry } from "#/server/auth/state";
 import { getOwnTechnicianCategories, getOwnTechnicianProfile, saveOwnTechnicianProfile } from "#/server/features/technician/profile";
@@ -30,6 +32,7 @@ export const Route = createFileRoute("/technician/profile")({
 				entry.eligible ? getOwnTechnicianCategories().catch(() => null) : null,
 				getOwnBankChanges().catch(() => null),
 				getOwnIdentityChanges().catch(() => null),
+				getOwnServiceRequests().catch(() => null),
 			])
 			: null,
 	component: TechnicianProfile,
@@ -38,7 +41,7 @@ export const Route = createFileRoute("/technician/profile")({
 function TechnicianProfile() {
 	const { entry } = Route.useRouteContext();
 	const data = Route.useLoaderData();
-	const [profile, categories, bank, identities] = data ?? [null, null, null, null];
+	const [profile, categories, bank, identities, services] = data ?? [null, null, null, null, null];
 	const logout = useLogout();
 	const router = useRouter();
 	const [editing, setEditing] = useState(false);
@@ -153,6 +156,7 @@ function TechnicianProfile() {
 						</dd>
 					</div>
 				</dl>
+				{services ? <ServiceRequests data={services} refresh={async () => { await router.invalidate(); }} notify={notify} /> : <p role="alert">Services are unavailable.</p>}
 				{profile ? (
 					<section className="space-y-3 border-t border-slate-200 pt-4">
 						<div className="flex items-center justify-between gap-3">

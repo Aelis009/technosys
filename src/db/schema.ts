@@ -529,3 +529,32 @@ export const technicianServiceCategories = pgTable(
 		index("technician_service_categories_category_id_idx").on(table.categoryId),
 	],
 );
+
+// Additional service applications are separate from the grants above. Existing
+// grants (including the original registration category) remain untouched.
+export const technicianServiceRequests = pgTable(
+	"technician_service_requests",
+	{
+		id: id(),
+		technicianId: uuid("technician_id").notNull().references(() => technicianProfiles.id, { onDelete: "restrict" }),
+		categoryId: uuid("category_id").notNull().references(() => serviceCategories.id, { onDelete: "restrict" }),
+		status: verificationStatusEnum("status").default("pending").notNull(),
+		rejectionReason: text("rejection_reason"),
+		reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "restrict" }),
+		reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "date" }),
+		createdAt: createdAt(),
+	},
+	(table) => [
+		uniqueIndex("technician_service_requests_pending_unique")
+			.on(table.technicianId, table.categoryId)
+			.where(sql`${table.status} = 'pending'`),
+		index("technician_service_requests_status_created_idx").on(table.status, table.createdAt),
+		check("technician_service_requests_review_check", sql`(
+			${table.status} = 'pending' AND ${table.reviewedBy} IS NULL AND ${table.reviewedAt} IS NULL AND ${table.rejectionReason} IS NULL
+		) OR (
+			${table.status} = 'approved' AND ${table.reviewedBy} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND ${table.rejectionReason} IS NULL
+		) OR (
+			${table.status} = 'rejected' AND ${table.reviewedBy} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND ${table.rejectionReason} IS NOT NULL AND length(trim(${table.rejectionReason})) > 0
+		)`),
+	],
+);

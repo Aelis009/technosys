@@ -6,6 +6,8 @@ import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { BankChangeReview } from "#/features/admin/technicians/BankChangeReview";
 import { IdentityChangeReview } from "#/features/admin/technicians/IdentityChangeReview";
+import { ServiceRequestReview } from "#/features/admin/technicians/ServiceRequestReview";
+import { getTechnicianServiceHistory } from "#/server/features/technician/service-requests";
 import { getAdminBankChanges, getAdminIdentityChanges } from "#/server/features/technician/replacement-functions";
 import { getRouteEntry } from "#/server/auth/state";
 import {
@@ -27,7 +29,7 @@ export const Route = createFileRoute("/admin/technicians_/$technicianId")({
 		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
 			params.technicianId,
 		)
-			? Promise.all([getTechnicianRequest({ data: params.technicianId }), getAdminBankChanges({ data: params.technicianId }), getAdminIdentityChanges({ data: params.technicianId })])
+			? Promise.all([getTechnicianRequest({ data: params.technicianId }), getAdminBankChanges({ data: params.technicianId }), getAdminIdentityChanges({ data: params.technicianId }), getTechnicianServiceHistory({ data: params.technicianId })])
 			: null,
 	component: TechnicianRequestDetail,
 });
@@ -35,7 +37,7 @@ export const Route = createFileRoute("/admin/technicians_/$technicianId")({
 function TechnicianRequestDetail() {
 	const { entry } = Route.useRouteContext();
 	const data = Route.useLoaderData();
-	const [request, bankChanges, identityChanges] = data ?? [null, [], []];
+	const [request, bankChanges, identityChanges, serviceHistory] = data ?? [null, [], [], []];
 	const search = Route.useSearch();
 	const router = useRouter();
 	const [reason, setReason] = useState("");
@@ -95,6 +97,7 @@ function TechnicianRequestDetail() {
 			) : (
 				<div className="grid gap-5 lg:grid-cols-3">
 					<div className="space-y-5 lg:col-span-2">
+						<ServiceRequestReview technicianId={request.id} assignments={request.categories} history={serviceHistory} refresh={async () => { await router.invalidate(); }} notify={notify} />
 						<section className="rounded-xl border border-slate-200 bg-white p-6">
 							<div className="mb-5 flex items-center gap-4">
 								{request.hasPhoto ? (
