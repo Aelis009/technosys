@@ -40,14 +40,19 @@ export const saveOwnTechnicianProfile = createServerFn({ method: "POST" })
 	.middleware([csrfMiddleware])
 	.validator((raw: unknown) => technicianBasicDetailsSchema.parse(raw))
 	.handler(async ({ data }) => {
+		const { requireTechnicianWritable } = await import("../../auth/guards.ts");
+		await requireTechnicianWritable();
 		const { user, profile } = await ownProfile();
 		const { db } = await import("../../../db/index.ts");
 		const { users, technicianProfiles, addresses } = await import("../../../db/schema.ts");
 		const { and, eq } = await import("drizzle-orm");
+		const { AuthorizationError } = await import("../../auth/session.ts");
 		await db.transaction(async (tx) => {
 			const now = new Date();
 			// Serialize creation of a missing default address for this owner.
 			await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for("update");
+			const [locked] = await tx.select({ activeStatus: technicianProfiles.activeStatus, archivedAt: technicianProfiles.archivedAt }).from(technicianProfiles).where(eq(technicianProfiles.id, profile.id)).for("update");
+			if (!locked || locked.archivedAt || locked.activeStatus === "suspended") throw new AuthorizationError();
 			await tx.update(users).set({ name: data.name, updatedAt: now }).where(eq(users.id, user.id));
 			await tx.update(technicianProfiles).set({
 				gender: data.gender || null, dateOfBirth: data.dateOfBirth || null, updatedAt: now,
@@ -81,7 +86,7 @@ export const getOwnTechnicianCategories = createServerFn({
 	const { serviceCategories, technicianServiceCategories } = await import(
 		"../../../db/schema.ts"
 	);
-	const { eq } = await import("drizzle-orm");
+	const { and, eq } = await import("drizzle-orm");
 	const rows = await db
 		.select({ name: serviceCategories.name })
 		.from(technicianServiceCategories)
@@ -90,7 +95,7 @@ export const getOwnTechnicianCategories = createServerFn({
 			eq(serviceCategories.id, technicianServiceCategories.categoryId),
 		)
 		.where(
-			eq(technicianServiceCategories.technicianId, user.technicianProfileId),
+			and(eq(technicianServiceCategories.technicianId, user.technicianProfileId), eq(technicianServiceCategories.isEnabled, true)),
 		)
 		.orderBy(serviceCategories.name);
 	return rows.map(({ name }) => name);

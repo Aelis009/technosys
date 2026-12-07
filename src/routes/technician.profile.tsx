@@ -113,6 +113,7 @@ function TechnicianProfile() {
 	const profileImageUrl = entry.profile?.hasPhoto
 		? `/api/technician/profile-photo/${entry.profile.id}?v=${photoVersion}`
 		: null;
+	const suspended = entry.profile?.activeStatus === "suspended";
 	return (
 		<TechnicianLayout
 			user={{ ...entry.user, technicianStatus: entry.profile, profileImageUrl }}
@@ -128,7 +129,8 @@ function TechnicianProfile() {
 					/>
 					<h2 className="text-xl font-semibold">{entry.user.name}</h2>
 				</div>
-				<div className="flex flex-wrap items-center gap-2">
+				{suspended && <p role="status">Account suspended. {entry.profile?.suspensionReason ? `Reason: ${entry.profile.suspensionReason}` : "Please contact support."} Profile is read-only.</p>}
+				{!suspended && <div className="flex flex-wrap items-center gap-2">
 					<label className="text-sm font-medium">Change photo
 						<input type="file" accept="image/jpeg,image/png" disabled={photoBusy !== null} className="mt-1 block max-w-full text-sm" onChange={(event) => {
 							const file = event.currentTarget.files?.[0];
@@ -139,7 +141,7 @@ function TechnicianProfile() {
 					{entry.profile?.hasPhoto && <Button variant="outline" size="sm" isLoading={photoBusy === "remove"} disabled={photoBusy === "upload"} onClick={() => void changePhoto(null)}>Remove photo</Button>}
 					{photoBusy === "upload" && <span className="text-sm" role="status">Uploading photo…</span>}
 					{photoValidation && <p role="alert" className="text-sm text-rose-700">{photoValidation}</p>}
-				</div>
+				</div>}
 				<dl className="space-y-4 border-t border-slate-200 pt-5">
 					{entry.eligible ? (
 						<div>
@@ -161,9 +163,9 @@ function TechnicianProfile() {
 					<section className="space-y-3 border-t border-slate-200 pt-4">
 						<div className="flex items-center justify-between gap-3">
 							<h3 className="font-semibold">Personal details and address</h3>
-							{!editing && <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Edit</Button>}
+							{!suspended && !editing && <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Edit</Button>}
 						</div>
-						{editing ? (
+						{editing && !suspended ? (
 							<form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
 								{([
 									["name", "Name", "text"], ["dateOfBirth", "Date of birth", "date"],
@@ -195,15 +197,15 @@ function TechnicianProfile() {
 						)}
 					</section>
 				) : <p role="alert">Profile details are unavailable.</p>}
-				{profile && (["mobile", "email"] as const).map((kind) => <ContactEditor
+				{!suspended && profile && (["mobile", "email"] as const).map((kind) => <ContactEditor
 					key={kind} kind={kind} current={profile[kind]}
 					notify={notify}
 					refresh={async () => { await router.invalidate(); }}
 				/>)}
-				{bank && <BankEditor bank={bank} refresh={async () => { await router.invalidate(); }}
+				{!suspended && bank && <BankEditor bank={bank} refresh={async () => { await router.invalidate(); }}
 					notify={notify} />}
 				{!bank && profile && <p role="alert">Bank details are temporarily unavailable.</p>}
-				{identities && <IdentityEditor changes={identities} refresh={async () => { await router.invalidate(); }}
+				{!suspended && identities && <IdentityEditor changes={identities} refresh={async () => { await router.invalidate(); }}
 					notify={notify} />}
 				{!identities && profile && <p role="alert">Identity replacement history is temporarily unavailable.</p>}
 				<div className="border-t border-slate-200 pt-4">

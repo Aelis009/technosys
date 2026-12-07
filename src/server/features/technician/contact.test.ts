@@ -27,7 +27,7 @@ test("contact challenges bind owner, purpose and target, require password, and c
 			is_active boolean not null default true, is_email_verified boolean not null default false, is_mobile_verified boolean not null default false, updated_at timestamptz not null default now());
 		create unique index users_email_normalized_unique on users(lower(trim(email))) where email is not null;
 		create unique index users_mobile_account_type_unique on users(mobile,account_type) where mobile is not null;
-		create table technician_profiles (id uuid primary key default gen_random_uuid(), user_id uuid not null unique);
+		create table technician_profiles (id uuid primary key default gen_random_uuid(), user_id uuid not null unique, active_status text not null default 'active', archived_at timestamptz);
 		create table login_attempts (id uuid primary key default gen_random_uuid(), identifier varchar(255) not null unique, attempts integer not null default 0, blocked_until timestamptz, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
 		create table otp_verifications (id uuid primary key default gen_random_uuid(), user_id uuid, contact_type text not null, contact_value text not null, purpose text not null, otp_hash text not null, expires_at timestamptz not null, verified_at timestamptz, attempts integer not null default 0, created_at timestamptz not null default now());
 	`);

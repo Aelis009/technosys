@@ -21,6 +21,7 @@ import {
 	otpVerifications,
 	roles,
 	sessions,
+	technicianProfiles,
 	userRoles,
 	users,
 } from "../../db/schema.ts";
@@ -65,6 +66,7 @@ function staffByEmail(tx: Transaction, email: string) {
 				eq(users.email, email),
 				eq(users.isActive, true),
 				inArray(users.accountType, ["admin", "technician"]),
+				sql`(${users.accountType} <> 'technician' or not exists (select 1 from ${technicianProfiles} where ${technicianProfiles.userId} = ${users.id} and ${technicianProfiles.archivedAt} is not null))`,
 				isNotNull(users.passwordHash),
 				exists(
 					tx
@@ -235,6 +237,10 @@ export async function completeStaffPasswordReset({
 			return false;
 		const [user] = await staffByEmail(tx, email).for("update");
 		if (!user || user.id !== challenge.userId) return false;
+		// Serialize completion with archive, including a proof issued beforehand.
+		const [profile] = await tx.select({ archivedAt: technicianProfiles.archivedAt })
+			.from(technicianProfiles).where(eq(technicianProfiles.userId, user.id)).for("update");
+		if (profile?.archivedAt) return false;
 		const passwordHash = await hashPassword(password);
 		const now = new Date();
 		if (challenge.expiresAt <= now) return false;

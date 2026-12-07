@@ -8,6 +8,7 @@ import { deliverTechnicianDocument, fetchPrivateCloudinaryDocument } from "./doc
 import { MAX_IDENTITY_DOCUMENT_BYTES, validateIdentityDocument } from "./identityDocument.ts";
 import { requireRegistrationCloudinary } from "./registration.ts";
 import { readBoundedRequestBody } from "./registrationRequest.ts";
+import { requireTechnicianWritable } from "../../auth/guards.ts";
 
 async function cleanupCandidate(ownerId: string, publicId: string) {
 	if (!/^technosys\/technician-documents\/[a-z0-9-]+$/i.test(publicId)) return;
@@ -30,7 +31,7 @@ export async function handleIdentityReplacement(request: Request) {
 	const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 	try {
 		assertSameOrigin(request);
-		const user = await requireRole("technician");
+		const user = await requireTechnicianWritable();
 		if (!request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) throw new Error("Invalid form");
 		const bytes = await readBoundedRequestBody(request, MAX_IDENTITY_DOCUMENT_BYTES + 64 * 1024);
 		const form = await new Request(request.url, { method: "POST", headers: { "content-type": request.headers.get("content-type")! }, body: new Uint8Array(bytes) }).formData();
@@ -45,8 +46,8 @@ export async function handleIdentityReplacement(request: Request) {
 			await db.transaction(async (tx) => {
 				const [owner] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, user.id), eq(users.accountType, "technician"), eq(users.isActive, true))).for("update");
 				if (!owner) throw new AuthorizationError();
-				const [current] = await tx.select({ id: technicianProfiles.id }).from(technicianProfiles).where(and(eq(technicianProfiles.id, profile.id), eq(technicianProfiles.userId, user.id))).limit(1);
-				if (!current) throw new AuthorizationError();
+				const [current] = await tx.select({ id: technicianProfiles.id, activeStatus: technicianProfiles.activeStatus, archivedAt: technicianProfiles.archivedAt }).from(technicianProfiles).where(and(eq(technicianProfiles.id, profile.id), eq(technicianProfiles.userId, user.id))).for("update");
+				if (!current || current.archivedAt || current.activeStatus === "suspended") throw new AuthorizationError();
 				await tx.insert(changes).values({ technicianId: current.id, kind: "identity", documentUrl: asset.secureUrl, documentPublicId: asset.publicId });
 			});
 		} catch (error) {

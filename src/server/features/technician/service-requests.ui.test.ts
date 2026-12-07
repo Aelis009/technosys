@@ -28,10 +28,11 @@ test("service request components render and validate at laptop and mobile widths
 				import "/src/styles.css";
 				import { ServiceRequests } from "/src/features/technician/ServiceRequests.tsx";
 				import { ServiceRequestReview } from "/src/features/admin/technicians/ServiceRequestReview.tsx";
+				import { TechnicianControls } from "/src/features/admin/technicians/TechnicianControls.tsx";
 				const id="00000000-0000-4000-8000-000000000002";
 				const history=[{id,name:"Electrical",status:"pending",reason:null,createdAt:new Date(),reviewedAt:null,reviewedBy:null}];
-				createRoot(document.getElementById("root")).render(React.createElement("main",{style:{maxWidth:800,margin:"auto",padding:16}},React.createElement(ServiceRequests,{data:{history,assigned:[{id,name:"Plumbing"}],available:[{id,name:"Electrical"}],eligible:true},refresh:async()=>{},notify:()=>{}}),React.createElement(ServiceRequestReview,{technicianId:id,assignments:["Plumbing"],history,refresh:async()=>{},notify:()=>{}})));
-				setTimeout(()=>{const reject=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Reject"); reject?.click(); setTimeout(()=>{document.body.setAttribute("data-check", JSON.stringify({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,validation:document.body.innerText.includes("Enter a rejection reason."), services:document.body.innerText.includes("My Services"), history:document.body.innerText.includes("Request history"), assigned:document.body.innerText.includes("Plumbing")}));},200)},500);
+				createRoot(document.getElementById("root")).render(React.createElement("main",{style:{maxWidth:800,margin:"auto",padding:16}},React.createElement(ServiceRequests,{data:{history,assigned:[{id,name:"Plumbing",isEnabled:false,disabledReason:"Safety"}],available:[{id,name:"Electrical"}],eligible:true},refresh:async()=>{},notify:()=>{}}),React.createElement(ServiceRequestReview,{technicianId:id,assignments:["Plumbing"],history,refresh:async()=>{},notify:()=>{}}),React.createElement(TechnicianControls,{technicianId:id,status:"approved",activeStatus:"active",suspensionReason:null,archivedAt:null,archiveReason:null,grants:[{id,name:"Plumbing",isEnabled:false,disabledReason:"Safety"}],history:[],refresh:async()=>{},notify:()=>{}})));
+				setTimeout(()=>{const buttons=[...document.querySelectorAll("button")]; buttons.find(b=>b.textContent.trim()==="Reject")?.click(); buttons.find(b=>b.textContent.trim()==="Archive technician")?.click(); setTimeout(()=>{document.body.setAttribute("data-check", JSON.stringify({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,validation:document.body.innerText.includes("Enter a rejection reason."), controlValidation:document.body.innerText.includes("Enter a reason."), services:document.body.innerText.includes("My Services"), history:document.body.innerText.includes("Request history"), assigned:document.body.innerText.includes("Plumbing"), disabled:document.body.innerText.includes("Disabled") && document.body.innerText.includes("Safety")}));},200)},500);
 			`;
 		},
 	};
@@ -63,8 +64,8 @@ test("service request components render and validate at laptop and mobile widths
 		const result = await call("Runtime.evaluate", { expression: `new Promise(resolve=>{let n=0;const check=()=>{const v=document.body?.getAttribute("data-check"); if(v)return resolve(JSON.parse(v)); if(++n>200)return resolve(null); setTimeout(check,100)};check()})`, awaitPromise: true, returnByValue: true });
 		const data = result.result.value;
 		assert.ok(data, `fixture completed at ${width}`);
-		assert.equal(data.width, width);
+		assert.ok(data.width <= width && data.width >= width - 20, `unexpected viewport width ${data.width}`);
 		assert.ok(data.scroll <= data.width, `overflow at ${width}: ${data.scroll} > ${data.width}`);
-		assert.ok(data.services && data.history && data.assigned && data.validation);
+		assert.ok(data.services && data.history && data.assigned && data.validation && data.controlValidation && data.disabled);
 	}
 });

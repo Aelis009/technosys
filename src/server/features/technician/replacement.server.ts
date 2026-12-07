@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne, isNull } from "drizzle-orm";
 import type { db as appDb } from "../../../db/index.ts";
 import { loginAttempts, technicianBankDetails, technicianProfileChangeRequests as changes, technicianProfiles, users } from "../../../db/schema.ts";
 import { verifyPassword } from "../../auth/password.ts";
@@ -14,7 +14,7 @@ export async function requestBankReplacement(database: Database, ownerId: string
 	const outcome = await database.transaction(async (tx) => {
 		const [owner] = await tx.select({ passwordHash: users.passwordHash, technicianId: technicianProfiles.id })
 			.from(users).innerJoin(technicianProfiles, eq(technicianProfiles.userId, users.id))
-			.where(and(eq(users.id, ownerId), eq(users.accountType, "technician"), eq(users.isActive, true))).for("update");
+			.where(and(eq(users.id, ownerId), eq(users.accountType, "technician"), eq(users.isActive, true), ne(technicianProfiles.activeStatus, "suspended"), isNull(technicianProfiles.archivedAt))).for("update");
 		if (!owner) return "Account unavailable.";
 		const key = createHmac("sha256", secret).update(`technician-bank-reauth:${ownerId}`).digest("hex");
 		const [failure] = await tx.select().from(loginAttempts).where(eq(loginAttempts.identifier, key)).limit(1);

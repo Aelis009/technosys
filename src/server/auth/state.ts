@@ -5,7 +5,7 @@ import type { AuthenticatedUser } from "./session.ts";
 
 type SessionTechnicianStatus = Pick<
 	typeof technicianProfiles.$inferSelect,
-	"verificationStatus" | "activeStatus" | "verificationReason"
+	"verificationStatus" | "activeStatus" | "verificationReason" | "suspensionReason"
 >;
 type TechnicianEntryProfile = SessionTechnicianStatus & {
 	id: string;
@@ -63,6 +63,7 @@ export const getAuthState = createServerFn({ method: "GET" }).handler(
 							verificationStatus: technicianProfiles.verificationStatus,
 							activeStatus: technicianProfiles.activeStatus,
 							verificationReason: technicianProfiles.verificationReason,
+							suspensionReason: technicianProfiles.suspensionReason,
 						})
 						.from(technicianProfiles)
 						.where(eq(technicianProfiles.userId, id))

@@ -19,7 +19,9 @@ export function IdentityChangeReview({ change, refresh, notify }: { change: Chan
 		finally { setBusy(null); }
 	}
 	return <li className="space-y-3 rounded-lg border border-slate-200 p-4">
-		<a href={`/api/admin/technician-identity-replacements/${change.id}`} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">View private identity proof</a>
+		{change.status !== "approved" && (
+			<a href={`/api/admin/technician-identity-replacements/${change.id}`} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">View private identity proof</a>
+		)}
 		<p className="text-sm capitalize text-slate-600">{change.status}{change.isCurrent ? " · Current replacement" : ""}{change.reason ? ` · ${change.reason}` : ""}</p>
 		{change.status === "pending" && <>
 			<label className="block text-sm">Rejection reason<textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label>

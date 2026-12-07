@@ -105,6 +105,7 @@ function TechnicianRequests() {
 					<option value="approved">Approved</option>
 					<option value="rejected">Rejected</option>
 					<option value="all">All statuses</option>
+					<option value="archived">Archived</option>
 				</select>
 				<button
 					type="submit"
@@ -160,7 +161,7 @@ function TechnicianRequests() {
 								<td className="px-4 py-3">
 									{row.categories.join(", ") || "—"}
 								</td>
-								<td className="px-4 py-3 capitalize">{row.status}</td>
+								<td className="px-4 py-3 capitalize">{row.status} · {row.activeStatus}</td>
 								<td className="px-4 py-3">
 									{new Date(row.createdAt).toLocaleDateString()}
 								</td>

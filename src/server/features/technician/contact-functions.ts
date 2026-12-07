@@ -45,8 +45,8 @@ export const requestTechnicianContactChange = createServerFn({ method: "POST" })
 	.handler(async ({ data }) => {
 		const { setResponseHeader } = await import("@tanstack/react-start/server");
 		setResponseHeader("Cache-Control", "private, no-store");
-		const { requireRole } = await import("../../auth/session.ts");
-		const user = await requireRole("technician");
+		const { requireTechnicianWritable } = await import("../../auth/guards.ts");
+		const user = await requireTechnicianWritable();
 		const { db } = await import("../../../db/index.ts");
 		const { getServerEnv } = await import("../../env.ts");
 		const { issueTechnicianContactChallenge } = await import("./contact.server.ts");
@@ -60,8 +60,8 @@ export const verifyTechnicianContactChange = createServerFn({ method: "POST" }).
 	.handler(async ({ data }) => {
 		const { setResponseHeader } = await import("@tanstack/react-start/server");
 		setResponseHeader("Cache-Control", "private, no-store");
-		const { requireRole } = await import("../../auth/session.ts");
-		const user = await requireRole("technician");
+		const { requireTechnicianWritable } = await import("../../auth/guards.ts");
+		const user = await requireTechnicianWritable();
 		const { db } = await import("../../../db/index.ts");
 		const { getServerEnv } = await import("../../env.ts");
 		const { completeTechnicianContactChallenge } = await import("./contact.server.ts");

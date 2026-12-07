@@ -7,7 +7,7 @@ import {
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 
 import { db } from "../../db/index.ts";
-import { roles, sessions, userRoles, users } from "../../db/schema.ts";
+import { roles, sessions, technicianProfiles, userRoles, users } from "../../db/schema.ts";
 import { getServerEnv } from "../env.ts";
 import { measure } from "../performance.server.ts";
 import { assertSameOrigin } from "./csrf.ts";
@@ -89,9 +89,16 @@ export async function createSession(
 		}
 	};
 
-	if (previousToken && /^[A-Za-z0-9_-]{43}$/.test(previousToken)) {
-		await db.transaction(async (transaction) => {
+	await db.transaction(async (transaction) => {
+			// Serialize technician login with archive; a session cannot be created
+			// after the archive transaction has revoked existing sessions.
+			// Lock the user first, matching password reset and profile mutations.
+			await transaction.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+			const [profile] = await transaction.select({ archivedAt: technicianProfiles.archivedAt })
+				.from(technicianProfiles).where(eq(technicianProfiles.userId, userId)).for("update");
+			if (profile?.archivedAt) throw new AuthenticationError("This account is not active.");
 			await insert(transaction);
+			if (previousToken && /^[A-Za-z0-9_-]{43}$/.test(previousToken)) {
 			await transaction
 				.update(sessions)
 				.set({ revokedAt: now })
@@ -101,10 +108,8 @@ export async function createSession(
 						isNull(sessions.revokedAt),
 					),
 				);
+			}
 		});
-	} else {
-		await insert(db);
-	}
 
 	setCookie(sessionCookieName, token, {
 		...getSessionCookieOptions(),
@@ -132,10 +137,12 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
 				mobile: users.mobile,
 				accountType: users.accountType,
 				isActive: users.isActive,
+				archivedAt: technicianProfiles.archivedAt,
 				role: roles.name,
 			})
 			.from(sessions)
 			.innerJoin(users, eq(users.id, sessions.userId))
+			.leftJoin(technicianProfiles, eq(technicianProfiles.userId, users.id))
 			.leftJoin(userRoles, eq(userRoles.userId, users.id))
 			.leftJoin(roles, eq(roles.id, userRoles.roleId))
 			.where(
@@ -153,7 +160,7 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
 		return null;
 	}
 
-	if (!user.isActive) {
+	if (!user.isActive || (user.accountType === "technician" && user.archivedAt)) {
 		await db
 			.update(sessions)
 			.set({ revokedAt: now })

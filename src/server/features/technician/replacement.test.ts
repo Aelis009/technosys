@@ -23,7 +23,7 @@ test("migration and targeted bank review preserve prior bank until approval", { 
 	await sandbox.exec(`
 		create type verification_status as enum ('pending','approved','rejected');
 		create table users (id uuid primary key, account_type text not null, is_active boolean not null default true, password_hash text);
-		create table technician_profiles (id uuid primary key, user_id uuid not null unique);
+		create table technician_profiles (id uuid primary key, user_id uuid not null unique, active_status text not null default 'active', archived_at timestamptz);
 		create table technician_documents (id uuid primary key, technician_id uuid not null, verification_status verification_status not null);
 		create table technician_bank_details (id uuid primary key default gen_random_uuid(), technician_id uuid unique not null, account_holder_name text not null, account_number_encrypted text not null, ifsc_code text not null, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
 		create table login_attempts (id uuid primary key default gen_random_uuid(), identifier varchar(255) not null unique, attempts integer not null default 0, blocked_until timestamptz, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
@@ -34,13 +34,16 @@ test("migration and targeted bank review preserve prior bank until approval", { 
 	await sandbox.exec(await readFile(new URL("../../../../drizzle/0012_technician_identity_current_check.sql", import.meta.url), "utf8"));
 	const owner = "00000000-0000-4000-8000-000000000001", tech = "00000000-0000-4000-8000-000000000002", admin = "00000000-0000-4000-8000-000000000003";
 	await sandbox.query("insert into users(id,account_type,password_hash) values ($1,'technician',$3),($2,'admin',null)", [owner, admin, await hashPassword("correct-password")]);
-	await sandbox.query("insert into technician_profiles values ($1,$2)", [tech, owner]);
+	await sandbox.query("insert into technician_profiles(id,user_id) values ($1,$2)", [tech, owner]);
 	await sandbox.query("insert into technician_documents values ('00000000-0000-4000-8000-000000000004',$1,'pending')", [tech]);
 	await sandbox.query("insert into technician_bank_details(technician_id,account_holder_name,account_number_encrypted,ifsc_code) values ($1,'Old','old-cipher','SBIN0001234')", [tech]);
 	const client = new pg.Client();
 	Object.assign(client, { query: ({ text, rowMode }: { text: string; rowMode?: "array" }, params: unknown[]) => sandbox.query(text, params ?? [], { rowMode, parsers: { 1184: (value: string) => value } }) });
 	const db = drizzle(client, { schema: { ...schema, ...relations } });
 	const input = { accountHolderName: "New", accountNumber: "12345678", ifscCode: "SBIN0001234", password: "correct-password" };
+	await sandbox.query("update technician_profiles set active_status='suspended' where id=$1", [tech]);
+	await assert.rejects(requestBankReplacement(db, owner, input, "secret", () => "cipher"), /unavailable/);
+	await sandbox.query("update technician_profiles set active_status='active' where id=$1", [tech]);
 	await assert.rejects(requestBankReplacement(db, owner, { ...input, password: "wrong" }, "secret", () => "cipher"), /password/);
 	await requestBankReplacement(db, owner, input, "secret", () => "new-cipher");
 	assert.equal((await sandbox.query("select account_number_encrypted from technician_bank_details")).rows[0].account_number_encrypted, "old-cipher");

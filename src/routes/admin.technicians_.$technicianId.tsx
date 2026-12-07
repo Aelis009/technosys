@@ -7,6 +7,8 @@ import { useToast } from "#/components/ui/useToast";
 import { BankChangeReview } from "#/features/admin/technicians/BankChangeReview";
 import { IdentityChangeReview } from "#/features/admin/technicians/IdentityChangeReview";
 import { ServiceRequestReview } from "#/features/admin/technicians/ServiceRequestReview";
+import { TechnicianControls } from "#/features/admin/technicians/TechnicianControls";
+import { getTechnicianControlHistory } from "#/server/features/admin/technician-controls";
 import { getTechnicianServiceHistory } from "#/server/features/technician/service-requests";
 import { getAdminBankChanges, getAdminIdentityChanges } from "#/server/features/technician/replacement-functions";
 import { getRouteEntry } from "#/server/auth/state";
@@ -29,7 +31,7 @@ export const Route = createFileRoute("/admin/technicians_/$technicianId")({
 		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
 			params.technicianId,
 		)
-			? Promise.all([getTechnicianRequest({ data: params.technicianId }), getAdminBankChanges({ data: params.technicianId }), getAdminIdentityChanges({ data: params.technicianId }), getTechnicianServiceHistory({ data: params.technicianId })])
+			? Promise.all([getTechnicianRequest({ data: params.technicianId }), getAdminBankChanges({ data: params.technicianId }), getAdminIdentityChanges({ data: params.technicianId }), getTechnicianServiceHistory({ data: params.technicianId }), getTechnicianControlHistory({ data: params.technicianId })])
 			: null,
 	component: TechnicianRequestDetail,
 });
@@ -37,7 +39,21 @@ export const Route = createFileRoute("/admin/technicians_/$technicianId")({
 function TechnicianRequestDetail() {
 	const { entry } = Route.useRouteContext();
 	const data = Route.useLoaderData();
-	const [request, bankChanges, identityChanges, serviceHistory] = data ?? [null, [], [], []];
+	const [request, bankChanges, identityChanges, serviceHistory, controlHistory] = data ?? [null, [], [], [], []];
+	const currentIdentity = identityChanges.find(
+		(change) => change.status === "approved" && change.isCurrent,
+	);
+	const displayedIdentityDocuments = currentIdentity
+		? [{
+				id: currentIdentity.id,
+				type: "identity",
+				status: currentIdentity.status,
+				url: `/api/admin/technician-identity-replacements/${currentIdentity.id}`,
+			}]
+		: (request?.documents ?? []).map((document) => ({
+				...document,
+				url: `/api/admin/technician-documents/${document.id}`,
+			}));
 	const search = Route.useSearch();
 	const router = useRouter();
 	const [reason, setReason] = useState("");
@@ -97,6 +113,7 @@ function TechnicianRequestDetail() {
 			) : (
 				<div className="grid gap-5 lg:grid-cols-3">
 					<div className="space-y-5 lg:col-span-2">
+						<TechnicianControls technicianId={request.id} status={request.status} activeStatus={request.activeStatus} suspensionReason={request.suspensionReason} archivedAt={request.archivedAt} archiveReason={request.archiveReason} grants={request.grants} history={controlHistory} refresh={async () => { await router.invalidate(); }} notify={notify} />
 						<ServiceRequestReview technicianId={request.id} assignments={request.categories} history={serviceHistory} refresh={async () => { await router.invalidate(); }} notify={notify} />
 						<section className="rounded-xl border border-slate-200 bg-white p-6">
 							<div className="mb-5 flex items-center gap-4">
@@ -175,14 +192,14 @@ function TechnicianRequestDetail() {
 						</section>
 						<section className="rounded-xl border border-slate-200 bg-white p-6">
 							<h2 className="mb-3 text-lg font-bold">Identity documents</h2>
-							{identityChanges.some((change) => change.isCurrent) && <p className="mb-3 text-sm text-slate-600">A replacement below is current; the original application documents are retained as history.</p>}
-							{request.documents.length ? (
+							{currentIdentity && <p className="mb-3 text-sm text-slate-600">Showing the current approved identity proof.</p>}
+							{displayedIdentityDocuments.length ? (
 								<ul className="space-y-3">
-									{request.documents.map((document) => (
+									{displayedIdentityDocuments.map((document) => (
 										<li key={document.id}>
 											<a
 												className="font-semibold text-brand-700 underline"
-												href={`/api/admin/technician-documents/${document.id}`}
+												href={document.url}
 												target="_blank"
 												rel="noreferrer"
 											>
@@ -192,7 +209,7 @@ function TechnicianRequestDetail() {
 												({document.status})
 											</span>
 											<img
-												src={`/api/admin/technician-documents/${document.id}`}
+												src={document.url}
 												alt={`${document.type} submitted for identity review`}
 												loading="lazy"
 												className="mt-2 max-h-64 max-w-full rounded-lg object-contain"

@@ -90,12 +90,13 @@ export async function loginWithPassword(
 				verificationStatus: technicianProfiles.verificationStatus,
 				activeStatus: technicianProfiles.activeStatus,
 				verificationReason: technicianProfiles.verificationReason,
+				archivedAt: technicianProfiles.archivedAt,
 			})
 			.from(technicianProfiles)
 			.where(eq(technicianProfiles.userId, user.id))
 			.limit(1),
 	);
-	if (!profile)
+	if (!profile || profile.archivedAt)
 		throw new AuthenticationError(
 			policy === "either"
 				? "Invalid email or password."

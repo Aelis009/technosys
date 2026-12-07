@@ -12,7 +12,7 @@ async function requireAdmin() {
 
 export const listSchema = z.object({
 	search: z.string().trim().max(100).catch(""),
-	status: z.enum(["all", "pending", "approved", "rejected", "changes"]).catch("pending"),
+	status: z.enum(["all", "pending", "approved", "rejected", "changes", "archived"]).catch("pending"),
 	category: z.union([z.literal(""), z.string().uuid()]).catch(""),
 	page: z.coerce.number().int().min(1).max(100000).catch(1),
 });
@@ -34,6 +34,7 @@ export const getTechnicianCounts = createServerFn({ method: "GET" }).handler(
 		const rows = await db
 			.select({ status: technicianProfiles.verificationStatus, total: count() })
 			.from(technicianProfiles)
+			.where(sql`${technicianProfiles.archivedAt} is null`)
 			.groupBy(technicianProfiles.verificationStatus);
 		return {
 			total: rows.reduce((n, row) => n + row.total, 0),
@@ -58,7 +59,8 @@ export const getTechnicianRequests = createServerFn({ method: "GET" })
 		} = await import("../../../db/schema.ts");
 		const escaped = data.search.replace(/[\\%_]/g, "\\$&");
 		const where = and(
-			data.status === "all" ? undefined : data.status === "changes"
+			data.status === "archived" ? sql`${p.archivedAt} is not null` : sql`${p.archivedAt} is null`,
+			data.status === "all" || data.status === "archived" ? undefined : data.status === "changes"
 				? sql`exists (select 1 from ${changes} where ${changes.technicianId} = ${p.id} and ${changes.status} = 'pending')`
 				: eq(p.verificationStatus, data.status),
 			data.search
@@ -90,6 +92,7 @@ export const getTechnicianRequests = createServerFn({ method: "GET" })
 				mobile: users.mobile,
 				hasPhoto: sql<boolean>`${p.profileImagePublicId} is not null`,
 				status: p.verificationStatus,
+				activeStatus: p.activeStatus,
 				createdAt: p.createdAt,
 			})
 			.from(p)
@@ -147,6 +150,10 @@ export const getTechnicianRequest = createServerFn({ method: "GET" })
 				dateOfBirth: p.dateOfBirth,
 				gender: p.gender,
 				status: p.verificationStatus,
+				activeStatus: p.activeStatus,
+				suspensionReason: p.suspensionReason,
+				archivedAt: p.archivedAt,
+				archiveReason: p.archiveReason,
 				reason: p.verificationReason,
 				reviewer: p.approvedBy,
 				reviewedAt: p.approvedAt,
@@ -170,7 +177,7 @@ export const getTechnicianRequest = createServerFn({ method: "GET" })
 				.from(d)
 				.where(eq(d.technicianId, data)),
 			db
-				.select({ name: c.name })
+				.select({ id: tsc.id, name: c.name, isEnabled: tsc.isEnabled, disabledReason: tsc.disabledReason })
 				.from(tsc)
 				.innerJoin(c, eq(c.id, tsc.categoryId))
 				.where(eq(tsc.technicianId, data)),
@@ -202,6 +209,7 @@ export const getTechnicianRequest = createServerFn({ method: "GET" })
 			...profile,
 			documents,
 			categories: categories.map((row) => row.name),
+			grants: categories,
 			bank: banks[0] ?? null,
 			address: address
 				? {
@@ -244,6 +252,7 @@ export const reviewTechnicianRequest = createServerFn({ method: "POST" })
 					and(
 						eq(p.id, data.id),
 						eq(p.verificationStatus, "pending"),
+						data.decision === "approved" ? sql`${p.archivedAt} is null` : undefined,
 						data.decision === "approved"
 							? sql`exists (select 1 from ${d} where ${d.technicianId} = ${p.id})`
 							: undefined,

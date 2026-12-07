@@ -31,14 +31,24 @@ export async function requireApprovedActiveTechnician(): Promise<AuthenticatedTe
 			id: technicianProfiles.id,
 			verificationStatus: technicianProfiles.verificationStatus,
 			activeStatus: technicianProfiles.activeStatus,
+			archivedAt: technicianProfiles.archivedAt,
 		})
 		.from(technicianProfiles)
 		.where(eq(technicianProfiles.userId, user.id))
 		.limit(1);
 
-	if (!profile || !canAccessTechnicianDashboard(profile)) {
+	if (!profile || profile.archivedAt || !canAccessTechnicianDashboard(profile)) {
 		throw new AuthorizationError();
 	}
 
+	return { ...user, technicianProfileId: profile.id };
+}
+
+// Pending and rejected applicants retain their existing profile-edit access.
+export async function requireTechnicianWritable(): Promise<AuthenticatedTechnician> {
+	const user = await requireRole("technician");
+	const [profile] = await db.select({ id: technicianProfiles.id, activeStatus: technicianProfiles.activeStatus, archivedAt: technicianProfiles.archivedAt })
+		.from(technicianProfiles).where(eq(technicianProfiles.userId, user.id)).limit(1);
+	if (!profile || profile.archivedAt || profile.activeStatus === "suspended") throw new AuthorizationError();
 	return { ...user, technicianProfileId: profile.id };
 }

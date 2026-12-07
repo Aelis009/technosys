@@ -49,6 +49,7 @@ function TechnicianStatus() {
 				<div>
 					<p>Verification: {entry.profile.verificationStatus}</p>
 					<p>Account status: {entry.profile.activeStatus}</p>
+					{entry.profile.activeStatus === "suspended" && entry.profile.suspensionReason && <p>Suspension reason: {entry.profile.suspensionReason}</p>}
 					{entry.profile.verificationReason ? (
 						<p>Reason: {entry.profile.verificationReason}</p>
 					) : null}

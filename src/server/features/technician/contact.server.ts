@@ -25,7 +25,7 @@ async function lockOwner(tx: Parameters<Parameters<Database["transaction"]>[0]>[
 	const [user] = await tx.select({
 		id: users.id, passwordHash: users.passwordHash, email: users.email, mobile: users.mobile,
 	}).from(users).innerJoin(technicianProfiles, eq(technicianProfiles.userId, users.id))
-		.where(and(eq(users.id, owner), eq(users.accountType, "technician"), eq(users.isActive, true))).for("update");
+		.where(and(eq(users.id, owner), eq(users.accountType, "technician"), eq(users.isActive, true), ne(technicianProfiles.activeStatus, "suspended"), isNull(technicianProfiles.archivedAt))).for("update");
 	return user;
 }
 

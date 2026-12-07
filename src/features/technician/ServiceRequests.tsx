@@ -19,7 +19,7 @@ export function ServiceRequests({ data, refresh, notify }: { data: Data; refresh
 	}
 	return <section className="space-y-4 border-t border-slate-200 pt-4">
 		<h3 className="font-semibold">My Services</h3>
-		<p className="text-sm">Assigned: {data.assigned.map((x) => x.name).join(", ") || "None"}</p>
+		{data.assigned.length ? <ul className="space-y-1 text-sm">{data.assigned.map((x) => <li key={x.id}>{x.name} — {x.isEnabled ? "Enabled" : "Disabled"}{x.disabledReason && <span> · Reason: {x.disabledReason}</span>}</li>)}</ul> : <p className="text-sm">Assigned: None</p>}
 		{data.eligible ? <div className="flex flex-wrap items-end gap-2">
 			<label className="text-sm font-medium">Request another category
 				<select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} disabled={busy} className="mt-1 block max-w-full rounded-lg border border-slate-300 p-2">

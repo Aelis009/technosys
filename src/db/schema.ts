@@ -139,6 +139,10 @@ export const technicianProfiles = pgTable(
 			.notNull(),
 		verificationReason: text("verification_reason"),
 		activeStatus: technicianActiveStatusEnum("active_status").notNull(),
+		suspensionReason: text("suspension_reason"),
+		preSuspensionStatus: technicianActiveStatusEnum("pre_suspension_status"),
+		archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
+		archiveReason: text("archive_reason"),
 		approvedBy: uuid("approved_by").references(() => users.id, {
 			onDelete: "set null",
 		}),
@@ -519,6 +523,8 @@ export const technicianServiceCategories = pgTable(
 		categoryId: uuid("category_id")
 			.notNull()
 			.references(() => serviceCategories.id, { onDelete: "cascade" }),
+		isEnabled: boolean("is_enabled").default(true).notNull(),
+		disabledReason: text("disabled_reason"),
 		createdAt: createdAt(),
 	},
 	(table) => [
@@ -529,6 +535,16 @@ export const technicianServiceCategories = pgTable(
 		index("technician_service_categories_category_id_idx").on(table.categoryId),
 	],
 );
+
+export const technicianControlEvents = pgTable("technician_control_events", {
+	id: id(),
+	technicianId: uuid("technician_id").notNull().references(() => technicianProfiles.id, { onDelete: "restrict" }),
+	grantId: uuid("grant_id").references(() => technicianServiceCategories.id, { onDelete: "restrict" }),
+	actorId: uuid("actor_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+	action: varchar("action", { length: 30 }).notNull(),
+	reason: text("reason"),
+	createdAt: createdAt(),
+}, (table) => [index("technician_control_events_technician_idx").on(table.technicianId, table.createdAt)]);
 
 // Additional service applications are separate from the grants above. Existing
 // grants (including the original registration category) remain untouched.

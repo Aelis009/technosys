@@ -8,8 +8,8 @@ export const requestBankChange = createServerFn({ method: "POST" }).middleware([
 	.handler(async ({ data }) => {
 		const { setResponseHeader } = await import("@tanstack/react-start/server");
 		setResponseHeader("Cache-Control", "private, no-store");
-		const { requireRole } = await import("../../auth/session.ts");
-		const user = await requireRole("technician");
+		const { requireTechnicianWritable } = await import("../../auth/guards.ts");
+		const user = await requireTechnicianWritable();
 		const { db } = await import("../../../db/index.ts");
 		const { getServerEnv } = await import("../../env.ts");
 		const { encryptAccountNumber } = await import("./auth.ts");
