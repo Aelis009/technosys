@@ -1,14 +1,29 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import {
+	BadgeCheck,
+	Camera,
+	Clock3,
+	IdCard,
+	Landmark,
+	LogOut,
+	MapPin,
+	Pencil,
+	ShieldAlert,
+	ShieldCheck,
+	UserRound,
+	Wrench,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { Button } from "#/components/ui/Button";
-import { UserAvatar } from "#/components/ui/UserAvatar";
+import { Modal } from "#/components/ui/Modal";
 import { Toast } from "#/components/ui/Toast";
+import { UserAvatar } from "#/components/ui/UserAvatar";
 import { useToast } from "#/components/ui/useToast";
 import { useLogout } from "#/features/auth/useLogout";
-import { ContactEditor } from "#/features/technician/ContactEditor";
 import { BankEditor } from "#/features/technician/BankEditor";
+import { ContactEditor } from "#/features/technician/ContactEditor";
 import { IdentityEditor } from "#/features/technician/IdentityEditor";
 import { ServiceRequests } from "#/features/technician/ServiceRequests";
 import { getRouteEntry } from "#/server/auth/state";
@@ -25,28 +40,124 @@ export const Route = createFileRoute("/technician/profile")({
 	loader: ({ context: { entry } }) =>
 		entry.status === "authenticated" &&
 		entry.user.roles.includes("technician") &&
-			entry.profile
+		entry.profile
 			? getTechnicianProfilePage().catch(() => null)
 			: null,
 	component: TechnicianProfile,
 });
 
+const cardClass =
+	"min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6";
+const fieldClass = "min-w-0 break-words";
+
+function ProfileField({
+	label,
+	value,
+	icon: Icon,
+}: {
+	label: string;
+	value: string;
+	icon?: typeof UserRound;
+}) {
+	return (
+		<div className={fieldClass}>
+			<dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+				{label}
+			</dt>
+			<dd className="mt-1 flex min-w-0 items-start gap-2 text-sm font-medium text-slate-900">
+				{Icon ? (
+					<Icon
+						aria-hidden="true"
+						className="mt-0.5 size-4 shrink-0 text-slate-400"
+					/>
+				) : null}
+				<span className="min-w-0 break-words">{value || "Not provided"}</span>
+			</dd>
+		</div>
+	);
+}
+
+function SectionHeading({
+	icon: Icon,
+	title,
+	description,
+	id,
+}: {
+	icon: typeof UserRound;
+	title: string;
+	description?: string;
+	id?: string;
+}) {
+	return (
+		<div className="mb-5 flex items-start gap-3">
+			<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+				<Icon aria-hidden="true" className="size-5" />
+			</span>
+			<div className="min-w-0">
+				<h2 id={id} className="text-base font-semibold text-slate-900">
+					{title}
+				</h2>
+				{description ? (
+					<p className="mt-1 text-sm text-slate-600">{description}</p>
+				) : null}
+			</div>
+		</div>
+	);
+}
+
+function StatusPill({
+	children,
+	tone = "neutral",
+}: {
+	children: ReactNode;
+	tone?: "success" | "warning" | "error" | "neutral";
+}) {
+	const styles = {
+		success: "border-emerald-200 bg-emerald-50 text-emerald-800",
+		warning: "border-amber-200 bg-amber-50 text-amber-800",
+		error: "border-rose-200 bg-rose-50 text-rose-800",
+		neutral: "border-slate-200 bg-slate-100 text-slate-700",
+	};
+	return (
+		<span
+			className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold capitalize ${styles[tone]}`}
+		>
+			{children}
+		</span>
+	);
+}
+
 function TechnicianProfile() {
 	const { entry } = Route.useRouteContext();
 	const data = Route.useLoaderData();
-	const [profile, categories, bank, identities, services] = data ?? [null, null, null, null, null];
+	const [profile, categories, bank, identities, services] = data ?? [
+		null,
+		null,
+		null,
+		null,
+		null,
+	];
 	const logout = useLogout();
 	const router = useRouter();
-	const [editing, setEditing] = useState(false);
-	const [busy, setBusy] = useState(false);
+	const [detailsOpen, setDetailsOpen] = useState(false);
+	const [detailsKey, setDetailsKey] = useState(0);
+	const [detailsBusy, setDetailsBusy] = useState(false);
+	const [detailsValidation, setDetailsValidation] = useState("");
+	const [photoOpen, setPhotoOpen] = useState(false);
 	const [photoBusy, setPhotoBusy] = useState<"upload" | "remove" | null>(null);
 	const [photoValidation, setPhotoValidation] = useState("");
+	const [photoFile, setPhotoFile] = useState<File | null>(null);
 	const [photoVersion, setPhotoVersion] = useState(0);
-	const [validation, setValidation] = useState("");
 	const { toast, notify, dismissToast } = useToast();
+
 	async function changePhoto(file: File | null) {
-		if (!entry || entry.status !== "authenticated" || !entry.profile) return;
-		if (file && (!["image/jpeg", "image/png"].includes(file.type) || file.size > 5 * 1024 * 1024 || !file.size)) {
+		if (entry.status !== "authenticated" || !entry.profile) return;
+		if (
+			file &&
+			(!(["image/jpeg", "image/png"] as string[]).includes(file.type) ||
+				file.size > 5 * 1024 * 1024 ||
+				!file.size)
+		) {
 			setPhotoValidation("Choose a JPEG or PNG image of at most 5 MB.");
 			return;
 		}
@@ -55,40 +166,64 @@ function TechnicianProfile() {
 		try {
 			const body = file ? new FormData() : undefined;
 			if (file && body) body.set("photo", file);
-			const response = await fetch(`/api/technician/profile-photo/${entry.profile.id}`, {
-				method: file ? "POST" : "DELETE", body,
-			});
+			const response = await fetch(
+				`/api/technician/profile-photo/${entry.profile.id}`,
+				{
+					method: file ? "POST" : "DELETE",
+					body,
+				},
+			);
 			if (!response.ok) throw new Error("Photo request failed");
 			setPhotoVersion(Date.now());
+			setPhotoFile(null);
+			setPhotoOpen(false);
 			notify("success", file ? "Photo updated." : "Photo removed.");
-			await router.invalidate().catch(() => notify("error", "Photo changed, but the profile could not be refreshed. Reload the page."));
+			await router
+				.invalidate()
+				.catch(() =>
+					notify(
+						"error",
+						"Photo changed, but the profile could not be refreshed. Reload the page.",
+					),
+				);
 		} catch {
 			notify("error", "Unable to change the photo.");
 		} finally {
 			setPhotoBusy(null);
 		}
 	}
-	async function save(event: React.FormEvent<HTMLFormElement>) {
+
+	async function saveDetails(event: React.FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const values = Object.fromEntries(new FormData(event.currentTarget));
 		const parsed = technicianBasicDetailsSchema.safeParse(values);
 		if (!parsed.success) {
-			setValidation(parsed.error.issues[0]?.message ?? "Check the details and try again.");
+			setDetailsValidation(
+				parsed.error.issues[0]?.message ?? "Check the details and try again.",
+			);
 			return;
 		}
-		setValidation("");
-		setBusy(true);
+		setDetailsValidation("");
+		setDetailsBusy(true);
 		try {
 			await saveOwnTechnicianProfile({ data: parsed.data });
-			setEditing(false);
+			setDetailsOpen(false);
 			notify("success", "Profile details saved.");
-			await router.invalidate().catch(() => notify("error", "Profile saved, but the page could not be refreshed. Reload the page."));
+			await router
+				.invalidate()
+				.catch(() =>
+					notify(
+						"error",
+						"Profile saved, but the page could not be refreshed. Reload the page.",
+					),
+				);
 		} catch {
 			notify("error", "Unable to save profile details.");
 		} finally {
-			setBusy(false);
+			setDetailsBusy(false);
 		}
 	}
+
 	if (
 		entry.status !== "authenticated" ||
 		!entry.user.roles.includes("technician")
@@ -107,115 +242,475 @@ function TechnicianProfile() {
 		? `/api/technician/profile-photo/${entry.profile.id}?v=${photoVersion}`
 		: null;
 	const suspended = entry.profile?.activeStatus === "suspended";
+	const verificationStatus =
+		entry.profile?.verificationStatus ?? "Not available";
+	const statusTone =
+		suspended || verificationStatus === "rejected"
+			? "error"
+			: verificationStatus === "approved"
+				? "success"
+				: "warning";
+	const statusIcon =
+		suspended || verificationStatus === "rejected"
+			? ShieldAlert
+			: verificationStatus === "approved"
+				? ShieldCheck
+				: Clock3;
+	const StatusIcon = statusIcon;
+	const fullAddress = profile
+		? [
+				profile.addressLine,
+				profile.area,
+				profile.city,
+				profile.state,
+				profile.pincode,
+			]
+				.filter(Boolean)
+				.join(", ")
+		: "";
+	const editDisabled = suspended || !profile;
+
 	return (
 		<TechnicianLayout
 			user={{ ...entry.user, technicianStatus: entry.profile, profileImageUrl }}
 			pageTitle="Profile"
+			pageDescription="Manage your account, contact information and service details."
 		>
 			<Toast message={toast} onDismiss={dismissToast} />
-			<section className="max-w-xl space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
-				<div className="flex items-center gap-4">
-					<UserAvatar
-						name={entry.user.name}
-						imageUrl={profileImageUrl}
-						size="lg"
-					/>
-					<h2 className="text-xl font-semibold">{entry.user.name}</h2>
-				</div>
-				{suspended && <p role="status">Account suspended. {entry.profile?.suspensionReason ? `Reason: ${entry.profile.suspensionReason}` : "Please contact support."} Profile is read-only.</p>}
-				{!suspended && <div className="flex flex-wrap items-center gap-2">
-					<label className="text-sm font-medium">Change photo
-						<input type="file" accept="image/jpeg,image/png" disabled={photoBusy !== null} className="mt-1 block max-w-full text-sm" onChange={(event) => {
-							const file = event.currentTarget.files?.[0];
-							event.currentTarget.value = "";
-							if (file) void changePhoto(file);
-						}} />
-					</label>
-					{entry.profile?.hasPhoto && <Button variant="outline" size="sm" isLoading={photoBusy === "remove"} disabled={photoBusy === "upload"} onClick={() => void changePhoto(null)}>Remove photo</Button>}
-					{photoBusy === "upload" && <span className="text-sm" role="status">Uploading photo…</span>}
-					{photoValidation && <p role="alert" className="text-sm text-rose-700">{photoValidation}</p>}
-				</div>}
-				<dl className="space-y-4 border-t border-slate-200 pt-5">
-					{entry.eligible ? (
-						<div>
-							<dt className="text-sm text-slate-600">Service category</dt>
-							<dd className="font-medium">
-								{categories?.join(", ") || "Not available"}
-							</dd>
-						</div>
-					) : null}
-					<div>
-						<dt className="text-sm text-slate-600">Approval status</dt>
-						<dd className="font-medium capitalize">
-							{entry.profile?.verificationStatus ?? "Not available"}
-						</dd>
-					</div>
-				</dl>
-				{services ? <ServiceRequests data={services} refresh={async () => { await router.invalidate(); }} notify={notify} /> : <p role="alert">Services are unavailable.</p>}
-				{profile ? (
-					<section className="space-y-3 border-t border-slate-200 pt-4">
-						<div className="flex items-center justify-between gap-3">
-							<h3 className="font-semibold">Personal details and address</h3>
-							{!suspended && !editing && <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Edit</Button>}
-						</div>
-						{editing && !suspended ? (
-							<form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
-								{([
-									["name", "Name", "text"], ["dateOfBirth", "Date of birth", "date"],
-									["addressLine", "Address", "text"], ["area", "Area", "text"],
-									["city", "City", "text"], ["state", "State", "text"], ["pincode", "PIN code", "text"],
-								] as const).map(([key, label, type]) => (
-									<label key={key} className="block text-sm font-medium">
-										{label}
-										<input name={key} type={type} defaultValue={profile[key]} required={key !== "dateOfBirth"} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" />
-									</label>
-								))}
-								<label className="block text-sm font-medium">Gender
-									<select name="gender" defaultValue={profile.gender} className="mt-1 block w-full rounded-lg border border-slate-300 p-2">
-										<option value="">Not specified</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option>
-									</select>
-								</label>
-								{validation && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{validation}</p>}
-								<div className="flex gap-2 sm:col-span-2">
-									<Button type="submit" isLoading={busy}>Save details</Button>
-									<Button variant="outline" disabled={busy} onClick={() => { setEditing(false); setValidation(""); }}>Cancel</Button>
+			<div className="space-y-6">
+				<section
+					className={`${cardClass} overflow-hidden`}
+					aria-labelledby="account-summary-heading"
+				>
+					<div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+						<div className="flex min-w-0 items-center gap-4">
+							<div className="shrink-0 rounded-full bg-slate-100 p-1 ring-1 ring-slate-200">
+								<UserAvatar
+									name={entry.user.name}
+									imageUrl={profileImageUrl}
+									size="lg"
+								/>
+							</div>
+							<div className="min-w-0">
+								<p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-700">
+									Technician account
+								</p>
+								<h2
+									id="account-summary-heading"
+									className="mt-1 break-words text-2xl font-bold tracking-tight text-slate-950"
+								>
+									{entry.user.name}
+								</h2>
+								<p className="mt-1 break-all text-sm text-slate-600">
+									{profile?.email ||
+										profile?.mobile ||
+										"Profile contact unavailable"}
+								</p>
+								<div className="mt-3 flex flex-wrap items-center gap-2">
+									<StatusPill tone={statusTone}>
+										<StatusIcon aria-hidden="true" className="size-3.5" />
+										{suspended ? "Suspended" : verificationStatus}
+									</StatusPill>
+									{entry.profile?.activeStatus === "inactive" && !suspended ? (
+										<StatusPill tone="warning">Inactive</StatusPill>
+									) : null}
+									{entry.eligible ? (
+										<StatusPill tone="success">
+											<BadgeCheck aria-hidden="true" className="size-3.5" />
+											Approved for services
+										</StatusPill>
+									) : null}
 								</div>
-							</form>
-						) : (
-							<dl className="grid gap-3 text-sm sm:grid-cols-2">
-								{[["Gender", profile.gender], ["Date of birth", profile.dateOfBirth], ["Address", [profile.addressLine, profile.area, profile.city, profile.state, profile.pincode].filter(Boolean).join(", ")]].map(([label, value]) => (
-									<div key={label}><dt className="text-slate-600">{label}</dt><dd>{value || "Not provided"}</dd></div>
-								))}
+							</div>
+						</div>
+						<div className="flex shrink-0 flex-wrap gap-2">
+							{!suspended ? (
+								<Button
+									variant="outline"
+									leftIcon={<Camera aria-hidden="true" className="size-4" />}
+									onClick={() => {
+										setPhotoValidation("");
+										setPhotoFile(null);
+										setPhotoOpen(true);
+									}}
+								>
+									Change photo
+								</Button>
+							) : null}
+							<Button
+								variant="outline"
+								leftIcon={<LogOut aria-hidden="true" className="size-4" />}
+								isLoading={logout.busy}
+								onClick={logout.run}
+							>
+								Logout
+							</Button>
+						</div>
+					</div>
+					{(suspended || entry.profile?.verificationStatus !== "approved") && (
+						<aside
+							className={`mt-5 flex items-start gap-2 rounded-xl border p-3 text-sm ${suspended ? "border-rose-200 bg-rose-50 text-rose-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}
+							aria-live="polite"
+						>
+							{suspended ? (
+								<ShieldAlert
+									aria-hidden="true"
+									className="mt-0.5 size-4 shrink-0"
+								/>
+							) : (
+								<Clock3 aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+							)}
+							<p>
+								{suspended ? (
+									<>
+										Account suspended.{" "}
+										{entry.profile?.suspensionReason
+											? `Reason: ${entry.profile.suspensionReason}`
+											: "Please contact support."}{" "}
+										Profile is read-only.
+									</>
+								) : (
+									<>
+										Your account is {verificationStatus.toLowerCase()}. Some
+										technician features remain restricted until approval.
+									</>
+								)}
+							</p>
+						</aside>
+					)}
+					{entry.eligible && (
+						<div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-4 text-sm">
+							<span className="font-medium text-slate-500">
+								Service categories
+							</span>
+							<span className="break-words font-semibold text-slate-900">
+								{categories?.join(", ") || "Not available"}
+							</span>
+						</div>
+					)}
+				</section>
+
+				<div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-2 lg:gap-6">
+					<section
+						className={cardClass}
+						aria-labelledby="personal-details-heading"
+					>
+						<div className="flex items-start justify-between gap-3">
+							<SectionHeading
+								id="personal-details-heading"
+								icon={UserRound}
+								title="Personal Details & Address"
+								description="Your profile and primary address."
+							/>
+							{!editDisabled ? (
+								<Button
+									variant="outline"
+									size="sm"
+									className="shrink-0"
+									leftIcon={<Pencil aria-hidden="true" className="size-4" />}
+									onClick={() => {
+										setDetailsKey((key) => key + 1);
+										setDetailsValidation("");
+										setDetailsOpen(true);
+									}}
+								>
+									Edit details
+								</Button>
+							) : null}
+						</div>
+						{profile ? (
+							<dl className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+								<ProfileField label="Full name" value={profile.name} />
+								<ProfileField
+									label="Gender"
+									value={
+										profile.gender
+											? profile.gender[0].toUpperCase() +
+												profile.gender.slice(1)
+											: "Not provided"
+									}
+								/>
+								<ProfileField
+									label="Date of birth"
+									value={profile.dateOfBirth}
+								/>
+								<div className="sm:col-span-2">
+									<ProfileField
+										label="Address"
+										value={fullAddress}
+										icon={MapPin}
+									/>
+								</div>
 							</dl>
+						) : (
+							<p role="alert" className="text-sm text-rose-700">
+								Profile details are temporarily unavailable.
+							</p>
 						)}
 					</section>
-				) : <p role="alert">Profile details are unavailable.</p>}
-				{!suspended && profile && (["mobile", "email"] as const).map((kind) => <ContactEditor
-					key={kind} kind={kind} current={profile[kind]}
-					notify={notify}
-					refresh={async () => { await router.invalidate(); }}
-				/>)}
-				{!suspended && bank && <BankEditor bank={bank} refresh={async () => { await router.invalidate(); }}
-					notify={notify} />}
-				{!bank && profile && <p role="alert">Bank details are temporarily unavailable.</p>}
-				{!suspended && identities && <IdentityEditor changes={identities} refresh={async () => { await router.invalidate(); }}
-					notify={notify} />}
-				{!identities && profile && <p role="alert">Identity replacement history is temporarily unavailable.</p>}
-				<div className="border-t border-slate-200 pt-4">
-					<Button
-						variant="outline"
-						onClick={logout.run}
-						isLoading={logout.busy}
+
+					<section
+						className={cardClass}
+						aria-labelledby="contact-security-heading"
 					>
-						Logout
-					</Button>
-					{logout.error ? (
-						<p role="alert" className="mt-2 text-sm">
-							{logout.error}
+						<SectionHeading
+							id="contact-security-heading"
+							icon={ShieldCheck}
+							title="Contact & Security"
+							description="Keep your contact details current and verified."
+						/>
+						<div className="divide-y divide-slate-100">
+							{profile ? (
+								<>
+									<ContactEditor
+										kind="mobile"
+										current={profile.mobile}
+										notify={notify}
+										refresh={async () => {
+											await router.invalidate();
+										}}
+										editable={!suspended}
+									/>
+									<ContactEditor
+										kind="email"
+										current={profile.email}
+										notify={notify}
+										refresh={async () => {
+											await router.invalidate();
+										}}
+										editable={!suspended}
+									/>
+								</>
+							) : (
+								<p role="alert" className="text-sm text-rose-700">
+									Contact details are temporarily unavailable.
+								</p>
+							)}
+						</div>
+					</section>
+
+					{services ? (
+						<ServiceRequests
+							data={services}
+							refresh={async () => {
+								await router.invalidate();
+							}}
+							notify={notify}
+						/>
+					) : (
+						<section className={cardClass}>
+							<SectionHeading icon={Wrench} title="My Services" />
+							<p role="alert" className="text-sm text-rose-700">
+								Services are temporarily unavailable.
+							</p>
+						</section>
+					)}
+					{bank ? (
+						<BankEditor
+							bank={bank}
+							refresh={async () => {
+								await router.invalidate();
+							}}
+							notify={notify}
+							editable={!suspended}
+						/>
+					) : (
+						<section className={cardClass}>
+							<SectionHeading icon={Landmark} title="Bank Details" />
+							<p role="alert" className="text-sm text-rose-700">
+								Bank details are temporarily unavailable.
+							</p>
+						</section>
+					)}
+					{identities ? (
+						<IdentityEditor
+							changes={identities}
+							refresh={async () => {
+								await router.invalidate();
+							}}
+							notify={notify}
+							editable={!suspended}
+						/>
+					) : (
+						<section className={cardClass}>
+							<SectionHeading icon={IdCard} title="Identity Proof" />
+							<p role="alert" className="text-sm text-rose-700">
+								Identity replacement history is temporarily unavailable.
+							</p>
+						</section>
+					)}
+				</div>
+				{logout.error ? (
+					<p role="alert" className="text-sm text-rose-700">
+						{logout.error}
+					</p>
+				) : null}
+			</div>
+
+			<Modal
+				open={detailsOpen}
+				onClose={() => {
+					if (!detailsBusy) {
+						setDetailsOpen(false);
+						setDetailsValidation("");
+					}
+				}}
+				title="Edit personal details"
+				description="Update your profile and primary address."
+				size="lg"
+				disableClose={detailsBusy}
+			>
+				{profile ? (
+					<form
+						key={detailsKey}
+						onSubmit={saveDetails}
+						className="grid min-w-0 gap-4 sm:grid-cols-2"
+					>
+						{(
+							[
+								["name", "Full name", "text"],
+								["dateOfBirth", "Date of birth", "date"],
+								["addressLine", "Address line", "text"],
+								["area", "Area", "text"],
+								["city", "City", "text"],
+								["state", "State", "text"],
+								["pincode", "PIN code", "text"],
+							] as const
+						).map(([key, label, type]) => (
+							<label
+								key={key}
+								className="block min-w-0 text-sm font-medium text-slate-700"
+							>
+								{label}
+								<input
+									name={key}
+									type={type}
+									defaultValue={profile[key]}
+									required={key !== "dateOfBirth"}
+									maxLength={key === "name" ? 100 : undefined}
+									className="mt-1.5 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
+								/>
+							</label>
+						))}
+						<label className="block min-w-0 text-sm font-medium text-slate-700">
+							Gender
+							<select
+								name="gender"
+								defaultValue={profile.gender}
+								className="mt-1.5 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
+							>
+								<option value="">Not specified</option>
+								<option value="male">Male</option>
+								<option value="female">Female</option>
+								<option value="other">Other</option>
+							</select>
+						</label>
+						{detailsValidation ? (
+							<p role="alert" className="text-sm text-rose-700 sm:col-span-2">
+								{detailsValidation}
+							</p>
+						) : null}
+						<div className="flex flex-wrap gap-2 pt-1 sm:col-span-2">
+							<Button type="submit" isLoading={detailsBusy}>
+								Save details
+							</Button>
+							<Button
+								variant="outline"
+								disabled={detailsBusy}
+								onClick={() => {
+									setDetailsOpen(false);
+									setDetailsValidation("");
+								}}
+							>
+								Cancel
+							</Button>
+						</div>
+					</form>
+				) : null}
+			</Modal>
+
+			<Modal
+				open={photoOpen}
+				onClose={() => {
+					if (!photoBusy) {
+						setPhotoOpen(false);
+						setPhotoValidation("");
+						setPhotoFile(null);
+					}
+				}}
+				title="Change profile photo"
+				description="Use a clear JPEG or PNG image up to 5 MB."
+				size="md"
+				disableClose={photoBusy !== null}
+			>
+				<div className="space-y-5">
+					<div className="flex items-center gap-4 rounded-xl bg-slate-50 p-4">
+						<UserAvatar
+							name={entry.user.name}
+							imageUrl={profileImageUrl}
+							size="lg"
+						/>
+						<div className="min-w-0">
+							<p className="font-semibold text-slate-900">{entry.user.name}</p>
+							<p className="mt-1 text-sm text-slate-600">
+								Your photo appears on your technician profile.
+							</p>
+						</div>
+					</div>
+					<label className="block text-sm font-medium text-slate-700">
+						Choose an image
+						<input
+							type="file"
+							accept="image/jpeg,image/png"
+							disabled={photoBusy !== null}
+							onChange={(event) => {
+								setPhotoFile(event.currentTarget.files?.[0] ?? null);
+								setPhotoValidation("");
+							}}
+							className="mt-1.5 block w-full min-w-0 rounded-lg border border-slate-300 p-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:font-semibold"
+						/>
+					</label>
+					{photoValidation ? (
+						<p role="alert" className="text-sm text-rose-700">
+							{photoValidation}
 						</p>
 					) : null}
+					<div className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-4">
+						<div>
+							{entry.profile?.hasPhoto ? (
+								<Button
+									variant="outline"
+									isLoading={photoBusy === "remove"}
+									disabled={photoBusy === "upload"}
+									onClick={() => void changePhoto(null)}
+								>
+									Remove current photo
+								</Button>
+							) : null}
+						</div>
+						<div className="flex flex-wrap gap-2">
+							<Button
+								variant="outline"
+								disabled={photoBusy !== null}
+								onClick={() => {
+									setPhotoOpen(false);
+									setPhotoValidation("");
+									setPhotoFile(null);
+								}}
+							>
+								Cancel
+							</Button>
+							<Button
+								isLoading={photoBusy === "upload"}
+								disabled={!photoFile || photoBusy === "remove"}
+								onClick={() => void changePhoto(photoFile)}
+							>
+								Upload photo
+							</Button>
+						</div>
+					</div>
 				</div>
-			</section>
+			</Modal>
 		</TechnicianLayout>
 	);
 }

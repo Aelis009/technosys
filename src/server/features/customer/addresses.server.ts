@@ -8,7 +8,6 @@ import { customerOwnsAddress } from "./readiness.server.ts";
 type Database = Omit<typeof appDb, "$client">;
 type AddressInput = z.infer<typeof customerAddressSchema>;
 
-/** A user-row lock serializes insert, default selection, and delete even for an empty address list. */
 export async function mutateCustomerAddress(
 	database: Database,
 	userId: string,
