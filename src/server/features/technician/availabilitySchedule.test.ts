@@ -131,11 +131,12 @@ test("Kolkata midnight and the exact hour boundary govern slot additions", () =>
 });
 
 test("read defaults to Kolkata today and scopes slots to the authenticated owner and date", async () => {
-	const { database, calls } = mockDatabase([[[8], [19]], [[null]], []]);
+	const { database, calls } = mockDatabase([[[8], [19]], [[19]], [[null]], [], []]);
 	assert.deepEqual(await readAvailabilitySchedule(database, owner, {}, today), {
 		ok: true,
 		date,
 		hours: [8, 19],
+		reservedHours: [19],
 		clock,
 	});
 	assert.match(
@@ -144,7 +145,7 @@ test("read defaults to Kolkata today and scopes slots to the authenticated owner
 	);
 	assert.match(
 		calls[0].text,
-		/where \("technician_profiles"\."id" = \$3 and "technician_profiles"\."user_id" = \$4 and "technician_profiles"\."verification_status" = \$5 and "technician_profiles"\."active_status" = \$6\)/,
+		/where \("technician_profiles"\."id" = \$3 and "technician_profiles"\."user_id" = \$4 and "technician_profiles"\."verification_status" = \$5 and "technician_profiles"\."active_status" = \$6 and "technician_profiles"\."archived_at" is null\)/,
 	);
 	assert.deepEqual(calls[0].params, [...dateParams, ...eligibleParams]);
 	assert.deepEqual(
@@ -158,6 +159,7 @@ test("read defaults to Kolkata today and scopes slots to the authenticated owner
 			ok: true,
 			date: "2026-12-06",
 			hours: [],
+			reservedHours: [],
 			clock,
 		},
 	);
@@ -181,7 +183,7 @@ test("read defaults to Kolkata today and scopes slots to the authenticated owner
 			clock,
 		},
 	);
-	assert.equal(calls.length, 3);
+	assert.equal(calls.length, 5);
 });
 
 test("save locks the approved, active owner, then atomically diffs only their selected date", async () => {
@@ -189,6 +191,7 @@ test("save locks the approved, active owner, then atomically diffs only their se
 		[],
 		[[owner.technicianProfileId]],
 		[[8], [10]],
+		[],
 		[],
 		[],
 		[],
@@ -204,12 +207,13 @@ test("save locks the approved, active owner, then atomically diffs only their se
 			ok: true,
 			date,
 			hours: [8, 19],
+			reservedHours: [],
 			clock,
 		},
 	);
 	assert.deepEqual(
 		calls.map(({ text }) => text.split(" ")[0]),
-		["begin", "select", "select", "delete", "insert", "commit"],
+		["begin", "select", "select", "select", "delete", "insert", "commit"],
 	);
 	assert.match(calls[0].text, /read committed/);
 	assert.match(calls[1].text, /for update$/);
@@ -220,11 +224,11 @@ test("save locks the approved, active owner, then atomically diffs only their se
 	);
 	assert.deepEqual(calls[2].params, dateParams);
 	assert.match(
-		calls[3].text,
+		calls[4].text,
 		/"technician_id" = \$1 and "technician_availability_slots"\."availability_date" = \$2/,
 	);
-	assert.deepEqual(calls[3].params, [...dateParams, 10]);
-	assert.deepEqual(calls[4].params, [...dateParams, 19]);
+	assert.deepEqual(calls[4].params, [...dateParams, 10]);
+	assert.deepEqual(calls[5].params, [...dateParams, 19]);
 });
 
 test("save rejects ineligible profiles, past dates and newly elapsed slots without writing", async () => {
@@ -282,6 +286,7 @@ test("clear-all removes saved slots, including today's elapsed slots", async () 
 		[[8], [12]],
 		[],
 		[],
+		[],
 	]);
 	assert.deepEqual(
 		await saveAvailabilitySchedule(
@@ -294,14 +299,15 @@ test("clear-all removes saved slots, including today's elapsed slots", async () 
 			ok: true,
 			date,
 			hours: [],
+			reservedHours: [],
 			clock,
 		},
 	);
 	assert.deepEqual(
 		calls.map(({ text }) => text.split(" ")[0]),
-		["begin", "select", "select", "delete", "commit"],
+		["begin", "select", "select", "select", "delete", "commit"],
 	);
-	assert.deepEqual(calls[3].params, [...dateParams, 8, 12]);
+	assert.deepEqual(calls[4].params, [...dateParams, 8, 12]);
 });
 
 test("a failed insert rolls back removals", async () => {
@@ -309,6 +315,7 @@ test("a failed insert rolls back removals", async () => {
 		[],
 		[[owner.technicianProfileId]],
 		[[10]],
+		[],
 		[],
 		new Error("insert failed"),
 		[],
@@ -323,6 +330,6 @@ test("a failed insert rolls back removals", async () => {
 	);
 	assert.deepEqual(
 		calls.map(({ text }) => text.split(" ")[0]),
-		["begin", "select", "select", "delete", "insert", "rollback"],
+		["begin", "select", "select", "select", "delete", "insert", "rollback"],
 	);
 });

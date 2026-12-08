@@ -3,7 +3,7 @@ import { and, desc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { db } from "../../../db/index.ts";
 import {
-	addresses, customerBookingRequests as requests, serviceCategories as categories,
+	addresses, bookingPayments as payments, bookingReservations as reservations, customerBookingRequests as requests, serviceCategories as categories,
 	subServiceCategories as services, technicianAvailabilitySlots as slots,
 	technicianBookingOffers as offers, technicianProfiles as technicians,
 	technicianServiceCategories as grants, technicianSubcategoryServices as offerings, users,
@@ -13,6 +13,7 @@ import { customerBookingReady, customerOwnsAddress, nonblank, usableCustomerAddr
 import {
 	bookingRetryMs, bookingSearchMs, type bookingCoverageSchema, type bookingSlotsSchema, type sendBookingRequestSchema,
 } from "./customer-requests-model.ts";
+import { unreservedSlot } from "./reservations.server.ts";
 
 type Database = Omit<typeof db, "$client">;
 type Reader = Pick<Database, "select" | "selectDistinct">;
@@ -29,7 +30,7 @@ const addressSelection = {
 	pincode: addresses.pincode,
 };
 
-function availableTechnicians(database: Reader, categoryId: string, pin: string) {
+export function availableTechnicians(database: Reader, categoryId: string, pin: string) {
 	return database.select({
 		technicianId: offerings.technicianId,
 		subcategoryId: offerings.subcategoryId,
@@ -86,7 +87,8 @@ export async function bookingAvailableHours(database: Reader, customerId: string
 	const eligible = availableTechnicians(database, input.categoryId, address.pincode);
 	const rows = await database.selectDistinct({ hour: slots.startHour }).from(eligible)
 		.innerJoin(slots, and(eq(slots.technicianId, eligible.technicianId), eq(slots.date, input.date)))
-		.where(eq(eligible.subcategoryId, input.subcategoryId)).orderBy(slots.startHour);
+		.where(and(eq(eligible.subcategoryId, input.subcategoryId), unreservedSlot(database, eligible.technicianId, input.date, slots.startHour, now)))
+		.orderBy(slots.startHour);
 	return rows.map(({ hour }) => hour).filter((hour) => canAddAvailabilityHour(input.date, hour, clock));
 }
 
@@ -96,15 +98,21 @@ export async function listCustomerBookingRequests(database: Reader, customerId: 
 		addressId: requests.addressId, address: requests.addressSnapshot, subcategoryId: requests.subcategoryId,
 		serviceName: requests.serviceName, charge: requests.serviceChargePaise, date: requests.slotDate, hour: requests.slotHour,
 		imageUrl: services.imageUrl,
-		expiresAt: requests.expiresAt,
+		expiresAt: requests.expiresAt, payUntil: reservations.expiresAt, reservationReleasedAt: reservations.releasedAt,
+		paymentStatus: payments.status,
 	}).from(requests).innerJoin(services, eq(services.id, requests.subcategoryId))
+		.leftJoin(reservations, eq(reservations.requestId, requests.id))
+		.leftJoin(payments, eq(payments.requestId, requests.id))
 		.where(eq(requests.customerId, customerId)).orderBy(desc(requests.createdAt), desc(requests.id)).limit(50);
 	return {
 		serverNow: now.getTime(),
-		rows: rows.map((row) => {
+		rows: rows.map(({ reservationReleasedAt, payUntil, ...row }) => {
 			const expiresAt = row.expiresAt.getTime();
-			const status = row.status === "searching" && expiresAt <= now.getTime() ? "expired" : row.status;
-			return { ...row, status, expiresAt, retryAt: status === "expired" ? expiresAt + bookingRetryMs : null };
+			const paymentDeadline = payUntil?.getTime() ?? null;
+			const status = row.status === "searching" && expiresAt <= now.getTime()
+				? "expired" : row.status === "accepted" && (reservationReleasedAt || paymentDeadline === null || paymentDeadline <= now.getTime())
+					? "payment-expired" : row.status;
+			return { ...row, status, expiresAt, paymentDeadline, retryAt: status === "expired" ? expiresAt + bookingRetryMs : null };
 		}),
 	};
 }
@@ -126,9 +134,14 @@ export async function sendCustomerBookingRequest(
 		const scope = and(eq(requests.customerId, customerId), eq(requests.subcategoryId, input.subcategoryId), eq(requests.addressId, address.id));
 		await tx.update(requests).set({ status: "expired" })
 			.where(and(scope, eq(requests.status, "searching"), lte(requests.expiresAt, timestamp)));
-		const [latest] = await tx.select({ id: requests.id, status: requests.status, expiresAt: requests.expiresAt })
-			.from(requests).where(scope).orderBy(desc(requests.createdAt), desc(requests.id)).limit(1);
-		if (latest?.status === "searching") return { ok: true as const, id: latest.id, reused: true };
+		const [latest] = await tx.select({
+			id: requests.id, status: requests.status, expiresAt: requests.expiresAt,
+			payUntil: reservations.expiresAt, releasedAt: reservations.releasedAt,
+		}).from(requests).leftJoin(reservations, eq(reservations.requestId, requests.id))
+			.where(scope).orderBy(desc(requests.createdAt), desc(requests.id)).limit(1);
+		if (latest?.status === "searching" || (latest?.status === "accepted" && latest.payUntil && latest.payUntil > timestamp && !latest.releasedAt)) {
+			return { ok: true as const, id: latest.id, reused: true };
+		}
 		if (latest?.status === "expired" && latest.expiresAt.getTime() + bookingRetryMs > timestamp.getTime()) {
 			return { ok: false as const, reason: "cooldown" as const };
 		}
@@ -141,7 +154,8 @@ export async function sendCustomerBookingRequest(
 			description: eligible.description, charge: eligible.charge, coins: eligible.coins,
 		}).from(eligible)
 			.innerJoin(slots, and(eq(slots.technicianId, eligible.technicianId), eq(slots.date, input.date)))
-			.where(and(eq(eligible.subcategoryId, input.subcategoryId), eq(slots.startHour, input.hour)));
+			.where(and(eq(eligible.subcategoryId, input.subcategoryId), eq(slots.startHour, input.hour),
+				unreservedSlot(tx, eligible.technicianId, input.date, input.hour, timestamp)));
 		const first = matches[0];
 		if (first?.charge == null) return { ok: false as const, reason: "unavailable" as const };
 		if (first.charge !== input.expectedChargePaise) return { ok: false as const, reason: "price" as const };

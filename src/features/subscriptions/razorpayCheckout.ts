@@ -5,6 +5,7 @@ interface CheckoutOptions {
 	currency: "INR";
 	name: string;
 	description: string;
+	timeout?: number;
 	handler: (payment: {
 		razorpay_order_id: string;
 		razorpay_payment_id: string;

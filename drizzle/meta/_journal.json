@@ -127,6 +127,20 @@
       "when": 1796624000000,
       "tag": "0017_customer_booking_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796625000000,
+      "tag": "0018_technician_booking_reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796626000000,
+      "tag": "0019_booking_razorpay_payments",
+      "breakpoints": true
     }
   ]
 }

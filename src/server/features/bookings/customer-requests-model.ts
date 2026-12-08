@@ -14,6 +14,7 @@ export const sendBookingRequestSchema = z.strictObject({
 
 export const bookingSearchMs = 5 * 60 * 1000;
 export const bookingRetryMs = 5 * 60 * 1000;
+export const bookingPaymentWindowMs = 5 * 60 * 1000;
 
 export function bookingSlotLabel(hour: number) {
 	const time = (value: number) => `${value % 12 || 12}:00 ${value < 12 ? "AM" : "PM"}`;

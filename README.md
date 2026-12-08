@@ -61,6 +61,12 @@ Admins can add, edit, and activate one-time INR coin packages at `/admin/subscri
 
 Apply the Drizzle migrations with `npm run db:migrate`. For checkout, set `RAZORPAY_KEY_ID` (`rzp_test_…`), `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` on the server. Configure Razorpay Test Mode for automatic capture and register `payment.captured` at `https://<your-public-test-host>/api/razorpay/subscription-webhook` with the same webhook secret. Razorpay cannot deliver webhooks to localhost directly. Live Razorpay keys are intentionally rejected.
 
+### Booking Service Charge — Razorpay Test Mode
+
+Booking checkout uses the same Test Mode API keys, with its own webhook. Register `payment.captured` at `https://<your-public-test-host>/api/razorpay/booking-webhook` using a separate `RAZORPAY_BOOKING_WEBHOOK_SECRET`. Keep Test Mode automatic capture enabled. Configure a recurring job (once a minute) to run `npm run bookings:reconcile` with the same environment before setting `RAZORPAY_BOOKING_CHECKOUT_ENABLED=1`. The start flag defaults to `0`; turning it off stops new checkout starts but leaves verification and reconciliation active for existing payments.
+
+The job checks bound orders even if the customer leaves checkout and retries full refunds for expired or unfulfillable bookings. A booking only confirms if capture can be verified within the live reservation; later verification queues a refund. If order creation times out, the attempt is held for review without opening a second order. Check the Razorpay dashboard using the receipt `booking_` followed by the request UUID without hyphens. Review `booking_payments` rows in `review` or `refund_review`; don't reset or re-submit them without reconciling Razorpay’s records.
+
 The signed webhook can settle an order if the browser closes before confirmation. Only a matching captured INR payment credits the wallet, at most once per order. An unfinished checkout stays unconfirmed; it does not credit coins. Booking deductions, refunds, invoices and recurring billing are not part of this test-mode implementation.
 
 ## Authentication Foundations

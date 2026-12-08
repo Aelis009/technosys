@@ -12,15 +12,7 @@ const capturedEvent = z.object({
 	payload: z.object({ payment: z.object({ entity: gatewayPaymentSchema }) }),
 });
 
-export async function handleSubscriptionWebhook(
-	request: Request,
-	config: { webhookSecret: string } | null = getRazorpayTestConfig(),
-	settle = async (payment: GatewayPayment) => {
-		const { applyCapturedPayment } = await import("./store.server.ts");
-		return applyCapturedPayment(payment);
-	},
-) {
-	if (!config) return new Response(null, { status: 503 });
+export async function readSignedRazorpayWebhook(request: Request, webhookSecret: string): Promise<unknown> {
 	const signature = request.headers.get("X-Razorpay-Signature");
 	if (!signature || !/^[0-9a-f]{64}$/i.test(signature))
 		return new Response(null, { status: 401 });
@@ -45,11 +37,28 @@ export async function handleSubscriptionWebhook(
 		reader.releaseLock();
 	}
 	const payload = Buffer.concat(chunks, bytes);
-	if (!validRazorpaySignature(payload, signature, config.webhookSecret))
+	if (!validRazorpaySignature(payload, signature, webhookSecret))
 		return new Response(null, { status: 401 });
+	try {
+		return JSON.parse(payload.toString("utf8")) as unknown;
+	} catch {
+		return new Response(null, { status: 400 });
+	}
+}
+
+export async function handleSubscriptionWebhook(
+	request: Request,
+	config: { webhookSecret: string } | null = getRazorpayTestConfig(),
+	settle = async (payment: GatewayPayment) => {
+		const { applyCapturedPayment } = await import("./store.server.ts");
+		return applyCapturedPayment(payment);
+	},
+) {
+	if (!config) return new Response(null, { status: 503 });
+	const event = await readSignedRazorpayWebhook(request, config.webhookSecret);
+	if (event instanceof Response) return event;
 	let payment: z.infer<typeof gatewayPaymentSchema>;
 	try {
-		const event: unknown = JSON.parse(payload.toString("utf8"));
 		const { event: name } = z.object({ event: z.string() }).parse(event);
 		if (name !== "payment.captured") return new Response(null, { status: 204 });
 		payment = capturedEvent.parse(event).payload.payment.entity;

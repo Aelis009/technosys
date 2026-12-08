@@ -1,8 +1,9 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Check, ClipboardList } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
+import { BookingPaymentButton } from "#/features/customer/BookingPaymentButton";
 import { paiseToRupees } from "#/lib/rupees";
 import { bookingRetryMs, bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
 import { getCustomerBookingRequests } from "#/server/features/bookings/customer-requests";
@@ -16,9 +17,19 @@ function remaining(deadline: number, now: number) {
 	return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function BookingCard({ row, now }: { row: RequestRow; now: number }) {
+function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
+	row: RequestRow; now: number; checkoutEnabled: boolean; refresh: () => Promise<void>;
+	notify: ReturnType<typeof useToast>["notify"];
+}) {
 	const ended = row.status === "expired" || (row.status === "searching" && now >= row.expiresAt);
 	const searching = row.status === "searching" && !ended;
+	const paymentExpired = row.status === "payment-expired" || (row.status === "accepted" && row.paymentDeadline !== null && now >= row.paymentDeadline);
+	const paymentPending = row.status === "accepted" && !paymentExpired;
+	const confirmed = row.status === "confirmed";
+	const paymentNeedsReview = row.paymentStatus === "review" || row.paymentStatus === "creating";
+	const refundStatus = row.paymentStatus === "refund_pending" ? "Full refund pending."
+		: row.paymentStatus === "refund_review" ? "Refund needs support review."
+		: row.paymentStatus === "refunded" ? "Service Charge refunded." : null;
 	const retryAt = row.retryAt ?? row.expiresAt + bookingRetryMs;
 	return (
 		<li className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -35,14 +46,14 @@ function BookingCard({ row, now }: { row: RequestRow; now: number }) {
 						<h2 className="break-words font-bold text-slate-950">{row.serviceName}</h2>
 						<p className="mt-0.5 text-sm font-semibold text-brand-700">₹{paiseToRupees(row.charge)}</p>
 						<p className="mt-2 text-sm text-slate-600">{dateFormat.format(new Date(`${row.date}T00:00:00Z`))} · {bookingSlotLabel(row.hour)} IST</p>
-						<p className="mt-1 text-sm text-slate-600">Technician details and chat unlock after payment is verified.</p>
+						{!confirmed && <p className="mt-1 text-sm text-slate-600">Technician details and chat unlock after payment is verified.</p>}
 					</div>
 				</div>
 				<ol aria-label="Booking progress" className="grid grid-cols-4 gap-2 text-center lg:min-w-68">
 					{["Requested", "Confirmed", "In progress", "Completed"].map((step, index) => (
-						<li key={step} className="flex flex-col items-center gap-1 text-xs text-slate-600" aria-current={index === 0 && !ended ? "step" : undefined}>
-							<span className={`grid size-7 place-items-center rounded-full ${index === 0 ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-								{index === 0 ? <Check aria-hidden="true" className="size-4" /> : index + 1}
+						<li key={step} className="flex flex-col items-center gap-1 text-xs text-slate-600" aria-current={index === (confirmed ? 1 : 0) && !ended ? "step" : undefined}>
+							<span className={`grid size-7 place-items-center rounded-full ${index === 0 || (index === 1 && confirmed) ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+								{index === 0 || (index === 1 && confirmed) ? <Check aria-hidden="true" className="size-4" /> : index + 1}
 							</span>
 							{step}
 						</li>
@@ -51,11 +62,18 @@ function BookingCard({ row, now }: { row: RequestRow; now: number }) {
 			</div>
 			<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
 				<p role="status" className="text-sm font-semibold text-slate-800">
-					{ended ? "No technician accepted." : searching ? "Finding a technician…" : "Technician accepted — payment pending."}
+					{confirmed ? "Payment verified — booking confirmed." : ended ? "No technician accepted." : searching ? "Finding a technician…" : paymentExpired
+						? refundStatus ? "Booking not confirmed." : "Payment window expired. The slot has been released." : "Technician accepted — payment pending."}
 				</p>
 				{searching && <span className="text-sm tabular-nums text-slate-600">{remaining(row.expiresAt, now)}</span>}
-				{ended && (
-					now < retryAt ? <span className="text-sm text-slate-600">Book Again in {remaining(retryAt, now)}</span> : (
+				{paymentPending && row.paymentDeadline !== null && (
+					<div className="flex flex-wrap items-center gap-3">
+						<span className="text-sm tabular-nums text-slate-600">Slot held for {remaining(row.paymentDeadline, now)}</span>
+						<BookingPaymentButton requestId={row.id} enabled={checkoutEnabled && !paymentNeedsReview} refresh={refresh} notify={notify} />
+					</div>
+				)}
+				{(ended || paymentExpired) && (
+					ended && now < retryAt ? <span className="text-sm text-slate-600">Book Again in {remaining(retryAt, now)}</span> : (
 						<Link className="rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
 							to="/" hash="services" search={{ category: row.categoryId, service: row.subcategoryId, address: row.addressId, book: true }}>
 							Book Again
@@ -63,6 +81,12 @@ function BookingCard({ row, now }: { row: RequestRow; now: number }) {
 					)
 				)}
 			</div>
+			{paymentPending && (!checkoutEnabled || paymentNeedsReview) && (
+				<p className="mt-2 text-sm text-slate-700">
+					{paymentNeedsReview ? "Checkout attempt is being checked." : "Razorpay booking payments are not enabled."}
+				</p>
+			)}
+			{refundStatus && <p role="status" className="mt-2 text-sm font-medium text-slate-700">{refundStatus}</p>}
 		</li>
 	);
 }
@@ -73,8 +97,15 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 	const [requests, setRequests] = useState(initialRequests);
 	const [offset, setOffset] = useState(() => initialRequests.serverNow - Date.now());
 	const [now, setNow] = useState(initialRequests.serverNow);
-	const hasSearch = requests.rows.some((row) => row.status === "searching");
-	const hasCountdown = hasSearch || requests.rows.some((row) => row.retryAt !== null && row.retryAt > now);
+	const hasCountdown = requests.rows.some((row) => row.status === "searching" || row.status === "accepted" || (row.retryAt !== null && row.retryAt > now));
+	const hasPending = requests.rows.some((row) => row.status === "searching" || row.status === "accepted" || row.paymentStatus === "refund_pending");
+
+	const refresh = useCallback(async () => {
+		const updated = await getCustomerBookingRequests();
+		setOffset(updated.serverNow - Date.now());
+		setNow(updated.serverNow);
+		setRequests((previous) => previous.serverNow > updated.serverNow ? previous : updated);
+	}, []);
 
 	useEffect(() => {
 		if (sent === undefined) return;
@@ -89,21 +120,15 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 	}, [hasCountdown, offset]);
 
 	useEffect(() => {
-		if (!hasSearch) return;
-		let current = true;
+		if (!hasPending) return;
 		let running = false;
 		const timer = window.setInterval(() => {
 			if (running) return;
 			running = true;
-			void getCustomerBookingRequests().then((updated) => {
-				if (!current) return;
-				setOffset(updated.serverNow - Date.now());
-				setNow(updated.serverNow);
-				setRequests(updated);
-			}).catch(() => { /* A later poll will retry. */ }).finally(() => { running = false; });
+			void refresh().catch(() => { /* A later poll will retry. */ }).finally(() => { running = false; });
 		}, 5000);
-		return () => { current = false; window.clearInterval(timer); };
-	}, [hasSearch]);
+		return () => window.clearInterval(timer);
+	}, [hasPending, refresh]);
 
 	return (
 		<div className="bg-slate-50 px-4 py-8 sm:px-6 sm:py-12">
@@ -116,7 +141,9 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 					</Link>
 				</div>
 				{requests.rows.length ? (
-					<ul className="space-y-3">{requests.rows.map((row) => <BookingCard key={row.id} row={row} now={now} />)}</ul>
+					<ul className="space-y-3">{requests.rows.map((row) => (
+						<BookingCard key={row.id} row={row} now={now} checkoutEnabled={requests.checkoutEnabled} refresh={refresh} notify={notify} />
+					))}</ul>
 				) : (
 					<p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">No booking requests yet. Choose a service from the home page to get started.</p>
 				)}

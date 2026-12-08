@@ -22,13 +22,14 @@ const messages: Record<Failure, string> = {
 	"past-date": "Choose today or a future date (India Standard Time).",
 	"elapsed-slot":
 		"One or more selected slots have started. Deselect those slots and try again.",
+	"reserved-slot": "A selected slot is reserved for a booking. Reload this date before editing it.",
 	ineligible: "Only approved, active technicians can manage availability.",
 };
 
 const slotColors = {
 	Selected: "border-brand-300 bg-brand-50 text-brand-800",
 	Existing: "border-emerald-300 bg-emerald-50 text-emerald-800",
-	Booked: "border-amber-300 bg-amber-50 text-amber-900",
+	Reserved: "border-amber-300 bg-amber-50 text-amber-900",
 	Elapsed: "border-slate-200 bg-slate-100 text-slate-500",
 	Available: "border-slate-200 bg-white text-slate-700",
 };
@@ -58,6 +59,7 @@ export function AvailabilityScheduleEditor({
 		initial?.ok ? initial.clock : null,
 	);
 	const existing = new Set(schedule?.hours);
+	const reserved = new Set(schedule?.reservedHours);
 	const isLoaded = schedule?.date === date;
 	const dirty =
 		selected.size !== existing.size ||
@@ -153,7 +155,7 @@ export function AvailabilityScheduleEditor({
 				dates discards unsaved changes. Slots that have started cannot be added.
 			</p>
 			<ul aria-label="Slot legend" className="flex flex-wrap gap-2 text-xs">
-				{(["Selected", "Existing", "Booked"] as const).map((status) => (
+				{(["Selected", "Existing", "Reserved"] as const).map((status) => (
 					<li
 						key={status}
 						className={`rounded-md border px-2 py-1 ${slotColors[status]}`}
@@ -163,8 +165,7 @@ export function AvailabilityScheduleEditor({
 				))}
 			</ul>
 			<p className="text-xs text-slate-600">
-				Existing slots are already saved. Booking status and locking are not yet
-				available.
+				Reserved slots are held while a customer’s payment is pending.
 			</p>
 			{busy === "loading" ? <output>Loading availability…</output> : null}
 			{error ? (
@@ -200,7 +201,7 @@ export function AvailabilityScheduleEditor({
 							size="sm"
 							disabled={busy !== null}
 							onClick={() => {
-								setSelected(new Set());
+								setSelected(new Set(reserved));
 							}}
 						>
 							Clear All
@@ -213,7 +214,7 @@ export function AvailabilityScheduleEditor({
 						{availabilityHours.map((hour) => {
 							const active = selected.has(hour);
 							const saved = existing.has(hour);
-							const status = active
+							const status = reserved.has(hour) ? "Reserved" : active
 								? saved
 									? "Existing"
 									: "Selected"
@@ -228,7 +229,7 @@ export function AvailabilityScheduleEditor({
 										type="button"
 										aria-pressed={active}
 										disabled={
-											busy !== null || (!active && !saved && !canAdd(hour))
+											busy !== null || reserved.has(hour) || (!active && !saved && !canAdd(hour))
 										}
 										className={`grid min-h-16 w-full content-center gap-1 rounded-lg border px-2 text-center text-sm font-medium disabled:cursor-not-allowed ${slotColors[status === "Remove" ? "Available" : status]}`}
 										onClick={() => {
@@ -264,6 +265,11 @@ export function AvailabilityScheduleEditor({
 					>
 						Save Availability
 					</Button>
+					{error === messages["reserved-slot"] && (
+						<Button variant="outline" isLoading={busy === "loading"} onClick={() => void load(date)}>
+							Reload date
+						</Button>
+					)}
 				</>
 			) : error && !busy ? (
 				<Button variant="outline" onClick={() => void load(date || undefined)}>

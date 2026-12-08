@@ -32,10 +32,11 @@ export function validRazorpaySignature(
 	);
 }
 
-async function gatewayRequest(config: Gateway, path: string, body?: object) {
+export async function gatewayRequest(config: Pick<Gateway, "keyId" | "secret">, path: string, body?: object, headers?: Record<string, string>) {
 	const response = await fetch(`https://api.razorpay.com/v1/${path}`, {
 		method: body ? "POST" : "GET",
 		headers: {
+			...headers,
 			Authorization: `Basic ${Buffer.from(`${config.keyId}:${config.secret}`).toString("base64")}`,
 			"Content-Type": "application/json",
 		},
@@ -96,7 +97,7 @@ export async function createGatewayOrder(
 	return order.id;
 }
 
-export async function getGatewayPayment(config: Gateway, id: string) {
+export async function getGatewayPayment(config: Pick<Gateway, "keyId" | "secret">, id: string) {
 	return gatewayPaymentSchema.parse(
 		await gatewayRequest(config, `payments/${paymentIdSchema.parse(id)}`),
 	);

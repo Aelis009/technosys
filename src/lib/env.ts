@@ -32,4 +32,6 @@ export const serverEnvSchema = z.object({
 	RAZORPAY_KEY_ID: z.string().optional(),
 	RAZORPAY_KEY_SECRET: z.string().optional(),
 	RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+	RAZORPAY_BOOKING_WEBHOOK_SECRET: z.string().optional(),
+	RAZORPAY_BOOKING_CHECKOUT_ENABLED: z.enum(["0", "1"]).default("0"),
 });

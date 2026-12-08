@@ -569,7 +569,7 @@ export const customerBookingRequests = pgTable("customer_booking_requests", {
 	}>().notNull(),
 	slotDate: date("slot_date", { mode: "string" }).notNull(),
 	slotHour: smallint("slot_hour").notNull(),
-	status: text("status", { enum: ["searching", "expired", "accepted"] }).default("searching").notNull(),
+	status: text("status", { enum: ["searching", "expired", "accepted", "confirmed"] }).default("searching").notNull(),
 	expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
 	createdAt: createdAt(),
 }, (table) => [
@@ -577,16 +577,56 @@ export const customerBookingRequests = pgTable("customer_booking_requests", {
 	index("customer_booking_requests_retry_idx").on(table.customerId, table.subcategoryId, table.addressId, table.createdAt),
 	check("customer_booking_requests_slot_hour_check", sql`${table.slotHour} BETWEEN 8 AND 19`),
 	check("customer_booking_requests_charge_check", sql`${table.serviceChargePaise} >= 100 AND ${table.coinsRequired} >= 0`),
-	check("customer_booking_requests_status_check", sql`${table.status} IN ('searching', 'expired', 'accepted')`),
+	check("customer_booking_requests_status_check", sql`${table.status} IN ('searching', 'expired', 'accepted', 'confirmed')`),
 	check("customer_booking_requests_deadline_check", sql`${table.expiresAt} > ${table.createdAt}`),
 ]);
 
 export const technicianBookingOffers = pgTable("technician_booking_offers", {
 	requestId: uuid("request_id").notNull().references(() => customerBookingRequests.id, { onDelete: "cascade" }),
 	technicianId: uuid("technician_id").notNull().references(() => technicianProfiles.id, { onDelete: "restrict" }),
+	declinedAt: timestamp("declined_at", { withTimezone: true, mode: "date" }),
 }, (table) => [
 	primaryKey({ name: "technician_booking_offers_pk", columns: [table.requestId, table.technicianId] }),
 	index("technician_booking_offers_technician_idx").on(table.technicianId),
+]);
+
+export const bookingReservations = pgTable("booking_reservations", {
+	requestId: uuid("request_id").primaryKey().references(() => customerBookingRequests.id, { onDelete: "restrict" }),
+	technicianId: uuid("technician_id").notNull().references(() => technicianProfiles.id, { onDelete: "restrict" }),
+	slotDate: date("slot_date", { mode: "string" }).notNull(),
+	slotHour: smallint("slot_hour").notNull(),
+	coins: numeric("coins", { precision: 12, scale: 2 }).notNull(),
+	expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+	releasedAt: timestamp("released_at", { withTimezone: true, mode: "date" }),
+	confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: "date" }),
+	createdAt: createdAt(),
+}, (table) => [
+	uniqueIndex("booking_reservations_live_slot_idx").on(table.technicianId, table.slotDate, table.slotHour).where(sql`${table.releasedAt} is null`),
+	check("booking_reservations_hour_check", sql`${table.slotHour} BETWEEN 8 AND 19`),
+	check("booking_reservations_coins_check", sql`${table.coins} >= 0`),
+	check("booking_reservations_deadline_check", sql`${table.expiresAt} > ${table.createdAt}`),
+]);
+
+export const bookingPayments = pgTable("booking_payments", {
+	requestId: uuid("request_id").primaryKey().references(() => customerBookingRequests.id, { onDelete: "restrict" }),
+	providerOrderId: varchar("provider_order_id", { length: 64 }).unique(),
+	providerPaymentId: varchar("provider_payment_id", { length: 64 }).unique(),
+	providerRefundId: varchar("provider_refund_id", { length: 64 }).unique(),
+	amountPaise: integer("amount_paise").notNull(),
+	status: text("status", { enum: ["creating", "review", "open", "paid", "refund_pending", "refund_review", "refunded"] }).notNull(),
+	capturedAt: timestamp("captured_at", { withTimezone: true, mode: "date" }),
+	nextCheckAt: timestamp("next_check_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+	createdAt: createdAt(),
+}, (table) => [
+	index("booking_payments_reconciliation_idx").on(table.status, table.nextCheckAt),
+	check("booking_payments_amount_check", sql`${table.amountPaise} >= 100`),
+	check("booking_payments_state_check", sql`(
+		(${table.status} in ('creating', 'review') and ${table.providerOrderId} is null and ${table.providerPaymentId} is null)
+		or (${table.status} = 'open' and ${table.providerOrderId} is not null and ${table.providerPaymentId} is null)
+		or (${table.status} in ('paid', 'refund_pending', 'refund_review', 'refunded') and ${table.providerOrderId} is not null and ${table.providerPaymentId} is not null)
+	) and (${table.providerPaymentId} is null) = (${table.capturedAt} is null)
+	and (${table.providerRefundId} is null or ${table.status} in ('refund_pending', 'refund_review', 'refunded'))
+	and (${table.status} <> 'refunded' or ${table.providerRefundId} is not null)`),
 ]);
 
 export const technicianControlEvents = pgTable("technician_control_events", {
