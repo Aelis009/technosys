@@ -6,6 +6,7 @@ import {
 	foreignKey,
 	index,
 	integer,
+	jsonb,
 	numeric,
 	pgEnum,
 	pgTable,
@@ -413,7 +414,8 @@ export const subServiceCategories = pgTable(
 			.references(() => serviceCategories.id, { onDelete: "restrict" }),
 		name: varchar("name", { length: 200 }).notNull(),
 		description: text("description").notNull(),
-		price: numeric("price", { precision: 12, scale: 2 }).notNull(),
+		price: numeric("price", { precision: 12, scale: 2 }).default("0.00").notNull(),
+		serviceChargePaise: integer("service_charge_paise"),
 		coinsRequired: numeric("coins_required", {
 			precision: 12,
 			scale: 2,
@@ -437,6 +439,7 @@ export const subServiceCategories = pgTable(
 			"sub_service_categories_coins_nonnegative_check",
 			sql`${table.coinsRequired} >= 0`,
 		),
+		check("sub_service_categories_service_charge_check", sql`${table.serviceChargePaise} >= 100`),
 	],
 );
 
@@ -535,6 +538,56 @@ export const technicianServiceCategories = pgTable(
 		index("technician_service_categories_category_id_idx").on(table.categoryId),
 	],
 );
+
+export const technicianSubcategoryServices = pgTable(
+	"technician_subcategory_services",
+	{
+		id: id(),
+		technicianId: uuid("technician_id").notNull().references(() => technicianProfiles.id, { onDelete: "cascade" }),
+		subcategoryId: uuid("subcategory_id").notNull().references(() => subServiceCategories.id, { onDelete: "restrict" }),
+		isEnabled: boolean("is_enabled").notNull(),
+		updatedAt: updatedAt(),
+	},
+	(table) => [
+		uniqueIndex("technician_subcategory_services_pair_unique").on(table.technicianId, table.subcategoryId),
+	],
+);
+
+export const customerBookingRequests = pgTable("customer_booking_requests", {
+	id: id(),
+	customerId: uuid("customer_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+	addressId: uuid("address_id").notNull(),
+	subcategoryId: uuid("subcategory_id").notNull().references(() => subServiceCategories.id, { onDelete: "restrict" }),
+	categoryName: text("category_name").notNull(),
+	serviceName: text("service_name").notNull(),
+	serviceDescription: text("service_description").notNull(),
+	serviceChargePaise: integer("service_charge_paise").notNull(),
+	coinsRequired: numeric("coins_required", { precision: 12, scale: 2 }).notNull(),
+	addressSnapshot: jsonb("address_snapshot").$type<{
+		label: string; addressLine: string; street: string | null; houseNumber: string | null;
+		area: string | null; city: string; state: string; pincode: string;
+	}>().notNull(),
+	slotDate: date("slot_date", { mode: "string" }).notNull(),
+	slotHour: smallint("slot_hour").notNull(),
+	status: text("status", { enum: ["searching", "expired", "accepted"] }).default("searching").notNull(),
+	expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+	createdAt: createdAt(),
+}, (table) => [
+	index("customer_booking_requests_owner_created_idx").on(table.customerId, table.createdAt),
+	index("customer_booking_requests_retry_idx").on(table.customerId, table.subcategoryId, table.addressId, table.createdAt),
+	check("customer_booking_requests_slot_hour_check", sql`${table.slotHour} BETWEEN 8 AND 19`),
+	check("customer_booking_requests_charge_check", sql`${table.serviceChargePaise} >= 100 AND ${table.coinsRequired} >= 0`),
+	check("customer_booking_requests_status_check", sql`${table.status} IN ('searching', 'expired', 'accepted')`),
+	check("customer_booking_requests_deadline_check", sql`${table.expiresAt} > ${table.createdAt}`),
+]);
+
+export const technicianBookingOffers = pgTable("technician_booking_offers", {
+	requestId: uuid("request_id").notNull().references(() => customerBookingRequests.id, { onDelete: "cascade" }),
+	technicianId: uuid("technician_id").notNull().references(() => technicianProfiles.id, { onDelete: "restrict" }),
+}, (table) => [
+	primaryKey({ name: "technician_booking_offers_pk", columns: [table.requestId, table.technicianId] }),
+	index("technician_booking_offers_technician_idx").on(table.technicianId),
+]);
 
 export const technicianControlEvents = pgTable("technician_control_events", {
 	id: id(),

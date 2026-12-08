@@ -39,8 +39,7 @@ export function mapAddress(value: unknown, displayName = ""): AddressFields {
 	const stateIndex = state ? parts.map(normalize).lastIndexOf(normalize(state)) : -1;
 	const district = first(addressFields.city, "state_district", "district");
 	const localityBeforeState = parts[stateIndex - 1];
-	// Only use a district as a postal locality suggestion when the provider
-	// independently lists the same bare name immediately before its state.
+
 	const postalLocality = district && localityBeforeState &&
 		normalize(district) === normalize(localityBeforeState) &&
 		!/\b(?:district|county|taluk|taluka|tehsil)\b/i.test(district)

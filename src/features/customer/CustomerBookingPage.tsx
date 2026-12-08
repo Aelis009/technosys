@@ -1,0 +1,126 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, Check, ClipboardList } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Toast } from "#/components/ui/Toast";
+import { useToast } from "#/components/ui/useToast";
+import { paiseToRupees } from "#/lib/rupees";
+import { bookingRetryMs, bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
+import { getCustomerBookingRequests } from "#/server/features/bookings/customer-requests";
+
+type Requests = Awaited<ReturnType<typeof getCustomerBookingRequests>>;
+type RequestRow = Requests["rows"][number];
+const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
+
+function remaining(deadline: number, now: number) {
+	const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+	return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function BookingCard({ row, now }: { row: RequestRow; now: number }) {
+	const ended = row.status === "expired" || (row.status === "searching" && now >= row.expiresAt);
+	const searching = row.status === "searching" && !ended;
+	const retryAt = row.retryAt ?? row.expiresAt + bookingRetryMs;
+	return (
+		<li className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+			<div className="grid gap-4 lg:grid-cols-[1fr_auto]">
+				<div className="flex min-w-0 items-start gap-3">
+					{row.imageUrl && /^https:\/\//i.test(row.imageUrl) ? (
+						<img src={row.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-14 shrink-0 rounded-lg object-cover sm:size-16" />
+					) : (
+						<div aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700 sm:size-16">
+							<ClipboardList className="size-6" />
+						</div>
+					)}
+					<div className="min-w-0">
+						<h2 className="break-words font-bold text-slate-950">{row.serviceName}</h2>
+						<p className="mt-0.5 text-sm font-semibold text-brand-700">₹{paiseToRupees(row.charge)}</p>
+						<p className="mt-2 text-sm text-slate-600">{dateFormat.format(new Date(`${row.date}T00:00:00Z`))} · {bookingSlotLabel(row.hour)} IST</p>
+						<p className="mt-1 text-sm text-slate-600">Technician details and chat unlock after payment is verified.</p>
+					</div>
+				</div>
+				<ol aria-label="Booking progress" className="grid grid-cols-4 gap-2 text-center lg:min-w-68">
+					{["Requested", "Confirmed", "In progress", "Completed"].map((step, index) => (
+						<li key={step} className="flex flex-col items-center gap-1 text-xs text-slate-600" aria-current={index === 0 && !ended ? "step" : undefined}>
+							<span className={`grid size-7 place-items-center rounded-full ${index === 0 ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+								{index === 0 ? <Check aria-hidden="true" className="size-4" /> : index + 1}
+							</span>
+							{step}
+						</li>
+					))}
+				</ol>
+			</div>
+			<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+				<p role="status" className="text-sm font-semibold text-slate-800">
+					{ended ? "No technician accepted." : searching ? "Finding a technician…" : "Technician accepted — payment pending."}
+				</p>
+				{searching && <span className="text-sm tabular-nums text-slate-600">{remaining(row.expiresAt, now)}</span>}
+				{ended && (
+					now < retryAt ? <span className="text-sm text-slate-600">Book Again in {remaining(retryAt, now)}</span> : (
+						<Link className="rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+							to="/" hash="services" search={{ category: row.categoryId, service: row.subcategoryId, address: row.addressId, book: true }}>
+							Book Again
+						</Link>
+					)
+				)}
+			</div>
+		</li>
+	);
+}
+
+export function CustomerBookingPage({ initialRequests, sent }: { initialRequests: Requests; sent?: boolean }) {
+	const { toast, notify, dismissToast } = useToast();
+	const navigate = useNavigate({ from: "/customer/bookings" });
+	const [requests, setRequests] = useState(initialRequests);
+	const [offset, setOffset] = useState(() => initialRequests.serverNow - Date.now());
+	const [now, setNow] = useState(initialRequests.serverNow);
+	const hasSearch = requests.rows.some((row) => row.status === "searching");
+	const hasCountdown = hasSearch || requests.rows.some((row) => row.retryAt !== null && row.retryAt > now);
+
+	useEffect(() => {
+		if (sent === undefined) return;
+		notify("success", sent ? "Request sent. We’re looking for a technician." : "This service already has a request in progress.");
+		void navigate({ search: {}, replace: true });
+	}, [navigate, notify, sent]);
+
+	useEffect(() => {
+		if (!hasCountdown) return;
+		const timer = window.setInterval(() => setNow(Date.now() + offset), 1000);
+		return () => window.clearInterval(timer);
+	}, [hasCountdown, offset]);
+
+	useEffect(() => {
+		if (!hasSearch) return;
+		let current = true;
+		let running = false;
+		const timer = window.setInterval(() => {
+			if (running) return;
+			running = true;
+			void getCustomerBookingRequests().then((updated) => {
+				if (!current) return;
+				setOffset(updated.serverNow - Date.now());
+				setNow(updated.serverNow);
+				setRequests(updated);
+			}).catch(() => { /* A later poll will retry. */ }).finally(() => { running = false; });
+		}, 5000);
+		return () => { current = false; window.clearInterval(timer); };
+	}, [hasSearch]);
+
+	return (
+		<div className="bg-slate-50 px-4 py-8 sm:px-6 sm:py-12">
+			<div className="mx-auto max-w-5xl rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+				<Toast message={toast} onDismiss={dismissToast} />
+				<div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+					<h1 className="text-xl font-bold text-slate-950 sm:text-2xl">My Bookings</h1>
+					<Link to="/" search={{}} hash="services" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-700 hover:underline">
+						<ArrowLeft aria-hidden="true" className="size-4" /> Browse services
+					</Link>
+				</div>
+				{requests.rows.length ? (
+					<ul className="space-y-3">{requests.rows.map((row) => <BookingCard key={row.id} row={row} now={now} />)}</ul>
+				) : (
+					<p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">No booking requests yet. Choose a service from the home page to get started.</p>
+				)}
+			</div>
+		</div>
+	);
+}

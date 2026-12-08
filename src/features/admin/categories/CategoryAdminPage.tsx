@@ -14,6 +14,7 @@ import { Pagination } from "#/components/ui/Pagination";
 import { StatusBadge } from "#/components/ui/StatusBadge";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
+import { paiseToRupees, rupeeInputPattern } from "#/lib/rupees";
 import type { getAdminCategories } from "#/server/features/service-categories/admin-list";
 import {
 	type CategoryKind,
@@ -365,7 +366,7 @@ function CategoryTable({
 }) {
 	const headings =
 		kind === "sub"
-			? ["Subcategory", "Main category", "Price", "Coins", "Status", "Actions"]
+			? ["Subcategory", "Main category", "Service Charge", "Technician coin cost", "Status", "Actions"]
 			: ["Main category", "Subcategories", "Status", "Actions"];
 	if (!list.rows.length)
 		return (
@@ -439,7 +440,9 @@ function CategoryTable({
 										{row.categoryName}
 										{row.categoryIsActive ? "" : " (inactive)"}
 									</td>
-									<td className={`${cell} tabular-nums`}>{row.price}</td>
+									<td className={`${cell} tabular-nums`}>
+										{row.serviceChargePaise == null ? "Not configured" : `₹${paiseToRupees(row.serviceChargePaise)}`}
+									</td>
 									<td className={`${cell} tabular-nums`}>
 										{row.coinsRequired}
 									</td>
@@ -541,7 +544,8 @@ function CategoryForm({
 				</FormField>
 				<FormField
 					id="edit-category-description"
-					label="Description"
+					label={kind === "sub" ? "Service description" : "Description"}
+					hint={kind === "sub" ? "Describe what the service includes and whether parts are included." : undefined}
 					required={kind === "sub"}
 				>
 					<TextareaInput
@@ -554,17 +558,17 @@ function CategoryForm({
 				</FormField>
 				{kind === "sub" && (
 					<div className="grid gap-3 sm:grid-cols-2">
-						<FormField id="edit-category-price" label="Price" required>
+						<FormField id="edit-category-service-charge" label="Service Charge (₹)" required>
 							<TextInput
-								id="edit-category-price"
-								name="price"
+								id="edit-category-service-charge"
+								name="serviceCharge"
 								inputMode="decimal"
-								pattern="[0-9]{1,10}(\.[0-9]{1,2})?"
+								pattern={rupeeInputPattern}
 								required
-								defaultValue={sub?.price}
+								defaultValue={sub?.serviceChargePaise == null ? "" : paiseToRupees(sub.serviceChargePaise)}
 							/>
 						</FormField>
-						<FormField id="edit-category-coins" label="Coins required" required>
+						<FormField id="edit-category-coins" label="Technician coin cost" required>
 							<TextInput
 								id="edit-category-coins"
 								name="coinsRequired"

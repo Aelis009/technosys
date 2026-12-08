@@ -43,7 +43,6 @@ export function getPublicNavItems(user?: LayoutUser | null): NavItem[] {
 				id: "bookings",
 				label: "My Bookings",
 				to: "/customer/bookings",
-				comingSoon: true,
 			},
 			{ id: "profile", label: "Profile", to: "/customer/profile" },
 		];
@@ -65,7 +64,6 @@ export function getCustomerNavItems(): NavItem[] {
 			id: "bookings",
 			label: "My Bookings",
 			to: "/customer/bookings",
-			comingSoon: true,
 		},
 		{ id: "profile", label: "Profile", to: "/customer/profile" },
 	];

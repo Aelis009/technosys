@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
+import { z } from "zod";
 
 export interface PublicServiceCategory {
 	id: string;
@@ -37,3 +38,26 @@ export const getPublicServiceCategories = createServerFn({
 		return { ok: false };
 	}
 });
+
+export interface PublicSubservice extends PublicServiceCategory {
+	serviceChargePaise: number | null;
+}
+
+export const getPublicSubservices = createServerFn({ method: "GET" })
+	.validator(z.guid().toLowerCase())
+	.handler(async ({ data }): Promise<{ ok: true; services: PublicSubservice[] } | { ok: false }> => {
+		try {
+			const { db } = await import("../../../db/index.ts");
+			const { serviceCategories: category, subServiceCategories: service } = await import("../../../db/schema.ts");
+			const services = await db.select({
+				id: service.id, name: service.name, description: service.description,
+				imageUrl: service.imageUrl, serviceChargePaise: service.serviceChargePaise,
+			}).from(service)
+				.innerJoin(category, eq(category.id, service.categoryId))
+				.where(and(eq(service.categoryId, data), eq(category.isActive, true), eq(service.isActive, true)))
+				.orderBy(asc(service.name), asc(service.id));
+			return { ok: true, services };
+		} catch {
+			return { ok: false };
+		}
+	});

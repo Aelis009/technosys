@@ -6,6 +6,7 @@ import {
 } from "../../../db/schema.ts";
 import type { AuthenticatedUser } from "../../auth/session.ts";
 import { loadProfileSections } from "./profile-page-sections.ts";
+import { listTechnicianSubcategoryServices } from "./subcategory-services.server.ts";
 
 type Owner = { user: AuthenticatedUser; profile: Pick<typeof technicianProfiles.$inferSelect, "id" | "verificationStatus" | "activeStatus" | "archivedAt"> };
 
@@ -65,14 +66,16 @@ export async function readIdentityChanges(profileId: string) {
 
 export async function readServiceRequests(profile: Owner["profile"]) {
 	const r = technicianServiceRequests, c = serviceCategories, grants = technicianServiceCategories;
-	const [history, categories, assigned] = await Promise.all([
+	const eligible = !profile.archivedAt && profile.verificationStatus === "approved" && profile.activeStatus === "active";
+	const [history, categories, assigned, subcategoryServices] = await Promise.all([
 		db.select({ id: r.id, name: c.name, status: r.status, reason: r.rejectionReason, createdAt: r.createdAt, reviewedAt: r.reviewedAt }).from(r).innerJoin(c, eq(c.id, r.categoryId)).where(eq(r.technicianId, profile.id)).orderBy(desc(r.createdAt)),
 		db.select({ id: c.id, name: c.name }).from(c).where(eq(c.isActive, true)).orderBy(c.name),
 		db.select({ id: c.id, name: c.name, isEnabled: grants.isEnabled, disabledReason: grants.disabledReason }).from(grants).innerJoin(c, eq(c.id, grants.categoryId)).where(eq(grants.technicianId, profile.id)).orderBy(c.name),
+		eligible ? listTechnicianSubcategoryServices(db, profile.id) : [],
 	]);
 	const pending = await db.select({ categoryId: r.categoryId }).from(r).where(and(eq(r.technicianId, profile.id), eq(r.status, "pending")));
 	const unavailable = new Set([...assigned.map((x) => x.id), ...pending.map((x) => x.categoryId)]);
-	return { history, assigned: profile.verificationStatus === "approved" ? assigned : [], eligible: !profile.archivedAt && profile.verificationStatus === "approved" && profile.activeStatus === "active", available: categories.filter((c) => !unavailable.has(c.id)) };
+	return { history, assigned: profile.verificationStatus === "approved" ? assigned : [], eligible, subcategoryServices, available: categories.filter((c) => !unavailable.has(c.id)) };
 }
 
 export async function readProfilePage() {

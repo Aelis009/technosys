@@ -8,7 +8,7 @@ import {
 	verifyCustomerLoginOtp,
 } from "#/server/features/customer/auth";
 
-export function CustomerLoginForm() {
+export function CustomerLoginForm({ booking }: { booking?: { category: string; service: string } }) {
 	const request = useServerFn(requestCustomerLoginOtp);
 	const verify = useServerFn(verifyCustomerLoginOtp);
 	const router = useRouter();
@@ -57,9 +57,13 @@ export function CustomerLoginForm() {
 				setError("Your session could not be loaded. Please try again.");
 				return;
 			}
-			await router.navigate({
-				to: auth.needsCustomerProfile ? "/customer/profile" : "/",
-			});
+			if (auth.needsCustomerProfile) {
+				await router.navigate({ to: "/customer/profile" });
+			} else if (booking) {
+				await router.navigate({ to: "/", search: { ...booking, book: true }, hash: "services" });
+			} else {
+				await router.navigate({ to: "/" });
+			}
 		} catch (cause) {
 			setError(
 				cause instanceof Error

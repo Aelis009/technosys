@@ -36,7 +36,7 @@ const subInput = {
 	categoryId: id,
 	name: "Installation",
 	description: "Install a fixture",
-	price: "00021.5",
+	serviceCharge: "00021.5",
 	coinsRequired: "0.5",
 };
 
@@ -91,7 +91,7 @@ test("URL query normalization, literal search and page clamping", () => {
 
 test("numeric subcategory fields preserve decimal precision and enforce PostgreSQL bounds", () => {
 	const valid = saveSubcategorySchema.parse(subInput);
-	assert.equal(valid.price, "21.50");
+	assert.equal(valid.serviceCharge, 2150);
 	assert.equal(valid.coinsRequired, "0.50");
 	for (const [coinsRequired, expected] of [
 		["0", "0.00"],
@@ -104,12 +104,12 @@ test("numeric subcategory fields preserve decimal precision and enforce PostgreS
 		);
 	}
 	assert.equal(
-		saveSubcategorySchema.parse({ ...subInput, price: "9999999999.99" }).price,
-		"9999999999.99",
+		saveSubcategorySchema.parse({ ...subInput, serviceCharge: "21474836.47" }).serviceCharge,
+		2_147_483_647,
 	);
-	for (const price of ["-1", "NaN", "1e3", "1.015", "10000000000", ""]) {
+	for (const serviceCharge of ["-1", "0.99", "NaN", "1e3", "1.015", "21474836.48", ""]) {
 		assert.equal(
-			saveSubcategorySchema.safeParse({ ...subInput, price }).success,
+			saveSubcategorySchema.safeParse({ ...subInput, serviceCharge }).success,
 			false,
 		);
 	}
@@ -349,7 +349,9 @@ test("database saves check parent existence, preserve images on edits, and use u
 	assert.match(updates[0].text, /update "sub_service_categories"/);
 	assert.ok(updates[0].params.includes("0.50"));
 	assert.doesNotMatch(updates[0].text, /image_(?:url|public_id)|"is_active"/);
-	assert.ok(updates[0].params.includes("21.50"));
+	assert.match(updates[0].text, /"service_charge_paise"/);
+	assert.doesNotMatch(updates[0].text, /"price"/);
+	assert.ok(updates[0].params.includes(2150));
 	assert.match(updates[1].text, /update "service_categories" set "is_active"/);
 	assert.equal(updates[1].params[0], false);
 	assert.equal(

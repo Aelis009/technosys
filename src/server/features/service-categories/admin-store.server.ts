@@ -102,7 +102,7 @@ export async function listAdminCategories(
 					categoryId: sub.categoryId,
 					categoryName: main.name,
 					categoryIsActive: main.isActive,
-					price: sub.price,
+					serviceChargePaise: sub.serviceChargePaise,
 					coinsRequired: sub.coinsRequired,
 				})
 				.from(sub)
@@ -191,7 +191,7 @@ export async function saveAdminCategory(
 			? {
 					categoryId: data.categoryId,
 					description: data.description,
-					price: data.price,
+					serviceChargePaise: data.serviceCharge,
 					coinsRequired: data.coinsRequired,
 				}
 			: null;

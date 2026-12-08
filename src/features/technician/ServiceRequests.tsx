@@ -2,10 +2,12 @@ import { CheckCircle2, Clock3, Wrench, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Modal } from "#/components/ui/Modal";
+import { paiseToRupees } from "#/lib/rupees";
 import {
 	type getOwnServiceRequests,
 	submitServiceRequest,
 } from "#/server/features/technician/service-requests";
+import { saveOwnSubcategoryService } from "#/server/features/technician/subcategory-services";
 
 type Data = Awaited<ReturnType<typeof getOwnServiceRequests>>;
 const cardClass =
@@ -39,6 +41,63 @@ function formatDate(date: Date | string) {
 		dateStyle: "medium",
 		timeZone: "UTC",
 	}).format(new Date(date));
+}
+
+function SubcategoryServiceSetting({
+	service,
+	refresh,
+	notify,
+}: {
+	service: Data["subcategoryServices"][number];
+	refresh: () => Promise<void>;
+	notify: (type: "success" | "error", message: string) => void;
+}) {
+	const [busy, setBusy] = useState(false);
+
+	async function save() {
+		if (busy) return;
+		const isEnabled = !service.isEnabled;
+		setBusy(true);
+		try {
+			const result = await saveOwnSubcategoryService({
+				data: { subcategoryId: service.id, isEnabled },
+			});
+			if (!result.success) {
+				notify("error", "This service is no longer available to edit.");
+			} else {
+				notify("success", `${service.name} ${isEnabled ? "enabled" : "disabled"}.`);
+			}
+			await refresh().catch(() => notify("error", "The service list could not be refreshed. Reload the page."));
+		} catch {
+			notify("error", "Unable to save service settings.");
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	return (
+		<li className="min-w-0 rounded-xl border border-slate-100 p-3">
+			<h4 className="break-words text-sm font-semibold text-slate-900">{service.name}</h4>
+			<p className="break-words text-xs font-medium text-slate-500">{service.categoryName}</p>
+			<p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{service.description}</p>
+			<p className="mt-2 text-xs text-slate-500">
+				Service Charge: {service.serviceChargePaise === null ? "Not configured" : `₹${paiseToRupees(service.serviceChargePaise)}`}
+				{" · "}Technician coin cost: {service.coinsRequired}
+			</p>
+			<div className="mt-3 flex flex-wrap items-center gap-3">
+				<span className="text-sm text-slate-600">{service.isEnabled ? "Enabled" : "Disabled"}</span>
+				<Button
+					variant="outline"
+					size="sm"
+					isLoading={busy}
+					aria-label={`${service.isEnabled ? "Disable" : "Enable"} ${service.name}`}
+					onClick={() => void save()}
+				>
+					{service.isEnabled ? "Disable" : "Enable"}
+				</Button>
+			</div>
+		</li>
+	);
 }
 
 export function ServiceRequests({
@@ -102,7 +161,7 @@ export function ServiceRequests({
 							My Services
 						</h2>
 						<p className="mt-1 text-sm text-slate-600">
-							Assigned categories and request history.
+							Manage the services you offer and your category requests.
 						</p>
 					</div>
 				</div>
@@ -152,6 +211,27 @@ export function ServiceRequests({
 					</p>
 				)}
 			</div>
+			{data.eligible && (
+				<div className="mt-5 border-t border-slate-100 pt-4">
+					<h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Service subcategories</h3>
+					{data.subcategoryServices.length ? (
+						<ul className="mt-2 space-y-2">
+							{data.subcategoryServices.map((service) => (
+								<SubcategoryServiceSetting
+									key={service.id}
+									service={service}
+									refresh={refresh}
+									notify={notify}
+								/>
+							))}
+						</ul>
+					) : (
+						<p className="mt-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+							No active subcategories in your enabled categories.
+						</p>
+					)}
+				</div>
+			)}
 			<div className="mt-5 border-t border-slate-100 pt-4">
 				<h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
 					Request history

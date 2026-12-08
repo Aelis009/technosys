@@ -7,6 +7,8 @@ import pg from "pg";
 import * as schema from "../../../db/schema.ts";
 import * as relations from "../../../db/relations.ts";
 import { submitServiceRequestForOwner, decideServiceRequest } from "./service-requests.server.ts";
+import { listTechnicianSubcategoryServices, saveTechnicianSubcategoryService } from "./subcategory-services.server.ts";
+import { saveSubcategoryServiceSchema } from "./subcategory-services-model.ts";
 
 const pglite = process.env.TECHNOSYS_CUSTOMERS_TEST_PGLITE;
 test("full migration chain and actual service request transactions", { skip: pglite ? undefined : "PGlite not configured" }, async (t) => {
@@ -15,14 +17,19 @@ test("full migration chain and actual service request transactions", { skip: pgl
 	t.after(() => sandbox.close());
 	const dir = new URL("../../../../drizzle/", import.meta.url);
 	const files = (await readdir(dir)).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
-	for (const file of files.filter((f) => !f.startsWith("0013_"))) await sandbox.exec(await readFile(new URL(file, dir), "utf8"));
-	const ids = Array.from({ length: 12 }, (_, i) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`);
-	const [owner, other, admin, tech, otherTech, original, extra, inactiveCategory, third, fourth] = ids;
+	const settingsMigration = "0015_service_booking_settings.sql";
+	for (const file of files.filter((f) => f < settingsMigration)) await sandbox.exec(await readFile(new URL(file, dir), "utf8"));
+	const ids = Array.from({ length: 13 }, (_, i) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`);
+	const [owner, other, admin, tech, otherTech, original, extra, inactiveCategory, third, fourth, fan, unapprovedService, inactiveService] = ids;
 	await sandbox.query("insert into users(id,account_type,email) values ($1,'technician','owner@example.invalid'),($2,'technician','other@example.invalid'),($3,'admin','admin@example.invalid')", [owner, other, admin]);
 	await sandbox.query("insert into technician_profiles(id,user_id,verification_status,active_status) values ($1,$2,'approved','active'),($3,$4,'approved','active')", [tech, owner, otherTech, other]);
 	await sandbox.query("insert into service_categories(id,name,is_active) values ($1,'Original',true),($2,'Extra',true),($3,'Inactive',false),($4,'Third',true),($5,'Fourth',true)", [original, extra, inactiveCategory, third, fourth]);
 	await sandbox.query("insert into technician_service_categories(technician_id,category_id) values ($1,$2)", [tech, original]);
-	await sandbox.exec(await readFile(new URL(files.find((f) => f.startsWith("0013_"))!, dir), "utf8"));
+	await sandbox.query("insert into sub_service_categories(id,category_id,name,description,price,coins_required,is_active) values ($1,$2,'Fan Repair','Diagnosis and wiring checks',350,2.5,true),($3,$4,'Pipe Repair','Diagnosis',200,1,true),($5,$2,'Inactive Service','Diagnosis',100,1,false)", [fan, original, unapprovedService, extra, inactiveService]);
+	await sandbox.exec(await readFile(new URL(settingsMigration, dir), "utf8"));
+	await sandbox.query("update sub_service_categories set visit_fee_paise=9900 where id=$1", [fan]);
+	await sandbox.query("insert into technician_subcategory_services(technician_id,subcategory_id,price_paise,is_enabled) values ($1,$2,29950,true)", [tech, fan]);
+	for (const file of files.filter((f) => f > settingsMigration)) await sandbox.exec(await readFile(new URL(file, dir), "utf8"));
 	const client = new pg.Client();
 	Object.assign(client, { query: ({ text, rowMode }: { text: string; rowMode?: "array" }, params: unknown[]) => sandbox.query(text, params ?? [], { rowMode, parsers: { 1184: (v: string) => v } }) });
 	const db = drizzle(client, { schema: { ...schema, ...relations } });
@@ -30,6 +37,27 @@ test("full migration chain and actual service request transactions", { skip: pgl
 	const review = (technicianId: string, requestId: string, decision: "approved" | "rejected", reason = "") => decideServiceRequest(db, admin, { technicianId, requestId, decision, reason });
 	const pending = async (category: string) => (await sandbox.query("select id from technician_service_requests where technician_id=$1 and category_id=$2 and status='pending'", [tech, category])).rows[0].id as string;
 	const count = async (sql: string, params: unknown[] = []) => Number((await sandbox.query(sql, params)).rows[0].n);
+
+	const [legacy] = (await sandbox.query("select price, service_charge_paise, coins_required from sub_service_categories where id=$1", [fan])).rows;
+	assert.deepEqual(legacy, { price: "350.00", service_charge_paise: 9900, coins_required: "2.50" });
+	const [unconfigured] = (await sandbox.query("select service_charge_paise from sub_service_categories where id=$1", [unapprovedService])).rows;
+	assert.equal(unconfigured.service_charge_paise, null);
+	const offerings = () => listTechnicianSubcategoryServices(db, tech);
+	assert.deepEqual((await offerings()).map((row) => [row.id, row.isEnabled, row.serviceChargePaise]), [[fan, true, 9900]]);
+	const save = (user: string, subcategoryId: string, isEnabled: boolean) =>
+		saveTechnicianSubcategoryService(db, user, saveSubcategoryServiceSchema.parse({ subcategoryId, isEnabled }));
+	assert.equal(saveSubcategoryServiceSchema.safeParse({ subcategoryId: fan, isEnabled: true, price: "250" }).success, false);
+	assert.equal((await save(other, fan, true)).success, false);
+	assert.equal((await save(owner, unapprovedService, true)).success, false);
+	assert.equal((await save(owner, inactiveService, true)).success, false);
+	assert.equal((await save(owner, fan, false)).success, true);
+	assert.deepEqual((await offerings()).map((row) => [row.isEnabled, row.serviceChargePaise]), [[false, 9900]]);
+	assert.equal((await save(owner, fan, true)).success, true);
+	assert.deepEqual((await offerings()).map((row) => [row.isEnabled, row.serviceChargePaise]), [[true, 9900]]);
+	await sandbox.query("update technician_service_categories set is_enabled=false, disabled_reason='Test' where technician_id=$1 and category_id=$2", [tech, original]);
+	assert.deepEqual(await offerings(), []);
+	assert.equal((await save(owner, fan, true)).success, false);
+	await sandbox.query("update technician_service_categories set is_enabled=true, disabled_reason=null where technician_id=$1 and category_id=$2", [tech, original]);
 
 	assert.equal(await count("select count(*)::int n from technician_service_categories where technician_id=$1 and category_id=$2", [tech, original]), 1);
 	assert.equal((await submit(owner, original)).success, false);

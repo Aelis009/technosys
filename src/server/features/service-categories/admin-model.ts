@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rupeesToPaise } from "#/lib/rupees";
 
 export const categoryPageSize = 20;
 export const maxCategoryImageBytes = 5 * 1024 * 1024;
@@ -86,7 +87,7 @@ export const saveSubcategorySchema = z.strictObject({
 	categoryId: categoryIdSchema,
 	name: z.string().trim().min(1, "Enter a name.").max(200),
 	description: description.min(1, "Enter a description."),
-	price: decimalAmount("price"),
+	serviceCharge: rupeesToPaise(100, "a Service Charge"),
 	coinsRequired: decimalAmount("coin amount"),
 });
 
@@ -120,7 +121,7 @@ export interface SubcategoryRow extends CategoryRow {
 	categoryId: string;
 	categoryName: string;
 	categoryIsActive: boolean;
-	price: string;
+	serviceChargePaise: number | null;
 	coinsRequired: string;
 }
 
