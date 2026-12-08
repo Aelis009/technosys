@@ -3,20 +3,23 @@ import { z } from "zod";
 import { getServerEnv } from "../../env.ts";
 import { orderIdSchema, paymentIdSchema } from "./model.ts";
 
+export function getRazorpayTestAccess(env: Pick<ReturnType<typeof getServerEnv>, "RAZORPAY_KEY_ID" | "RAZORPAY_KEY_SECRET"> = getServerEnv()) {
+	const keyId = env.RAZORPAY_KEY_ID?.trim();
+	const secret = env.RAZORPAY_KEY_SECRET?.trim();
+	if (!keyId || !secret) return { ok: false as const, reason: "missing-keys" as const };
+	if (!/^rzp_test_[A-Za-z0-9]+$/.test(keyId)) return { ok: false as const, reason: "test-mode-only" as const };
+	return { ok: true as const, keyId, secret };
+}
+
 export function getRazorpayTestConfig() {
-	const {
-		RAZORPAY_KEY_ID: keyId,
-		RAZORPAY_KEY_SECRET: secret,
-		RAZORPAY_WEBHOOK_SECRET: webhookSecret,
-	} = getServerEnv();
-	return keyId &&
-		/^rzp_test_[A-Za-z0-9]+$/.test(keyId) &&
-		secret &&
-		webhookSecret
-		? { keyId, secret, webhookSecret }
+	const env = getServerEnv();
+	const access = getRazorpayTestAccess(env);
+	const webhookSecret = env.RAZORPAY_WEBHOOK_SECRET?.trim();
+	return access.ok && webhookSecret
+		? { keyId: access.keyId, secret: access.secret, webhookSecret }
 		: null;
 }
-type Gateway = NonNullable<ReturnType<typeof getRazorpayTestConfig>>;
+type GatewayCredentials = Pick<Extract<ReturnType<typeof getRazorpayTestAccess>, { ok: true }>, "keyId" | "secret">;
 
 export function validRazorpaySignature(
 	payload: string | Buffer,
@@ -32,7 +35,7 @@ export function validRazorpaySignature(
 	);
 }
 
-export async function gatewayRequest(config: Pick<Gateway, "keyId" | "secret">, path: string, body?: object, headers?: Record<string, string>) {
+export async function gatewayRequest(config: GatewayCredentials, path: string, body?: object, headers?: Record<string, string>) {
 	const response = await fetch(`https://api.razorpay.com/v1/${path}`, {
 		method: body ? "POST" : "GET",
 		headers: {
@@ -75,7 +78,7 @@ export function matchesCapturedPayment(
 }
 
 export async function createGatewayOrder(
-	config: Gateway,
+	config: GatewayCredentials,
 	amount: number,
 	receipt: string,
 ) {
@@ -97,8 +100,13 @@ export async function createGatewayOrder(
 	return order.id;
 }
 
-export async function getGatewayPayment(config: Pick<Gateway, "keyId" | "secret">, id: string) {
+export async function getGatewayPayment(config: GatewayCredentials, id: string) {
 	return gatewayPaymentSchema.parse(
 		await gatewayRequest(config, `payments/${paymentIdSchema.parse(id)}`),
 	);
+}
+
+export async function listGatewayOrderPayments(config: GatewayCredentials, orderId: string) {
+	const result = await gatewayRequest(config, `orders/${orderIdSchema.parse(orderId)}/payments`);
+	return z.object({ items: z.array(gatewayPaymentSchema) }).parse(result).items;
 }

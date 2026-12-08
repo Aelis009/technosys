@@ -10,6 +10,7 @@ import * as schema from "../../../db/schema.ts";
 import { checkoutProofInput, packageInput } from "./model.ts";
 import {
 	type GatewayPayment,
+	getRazorpayTestAccess,
 	matchesCapturedPayment,
 	validRazorpaySignature,
 } from "./razorpay.server.ts";
@@ -23,6 +24,13 @@ const captured: GatewayPayment = {
 	status: "captured",
 	amount_refunded: 0,
 };
+
+test("wallet checkout needs Test Mode API keys but does not depend on webhook setup", () => {
+	const keys = { RAZORPAY_KEY_ID: " rzp_test_Wallet123 ", RAZORPAY_KEY_SECRET: " fixture-key " };
+	assert.deepEqual(getRazorpayTestAccess(keys), { ok: true, keyId: "rzp_test_Wallet123", secret: "fixture-key" });
+	assert.deepEqual(getRazorpayTestAccess({ ...keys, RAZORPAY_KEY_SECRET: "" }), { ok: false, reason: "missing-keys" });
+	assert.deepEqual(getRazorpayTestAccess({ ...keys, RAZORPAY_KEY_ID: "rzp_live_Wallet123" }), { ok: false, reason: "test-mode-only" });
+});
 
 test("package amounts are exact, positive, and exclude client payment fields", () => {
 	const packageFields = {
@@ -241,7 +249,7 @@ test("migration and wallet settlement use real SQL and credit an order at most o
 			else process.env[name] = value;
 		}
 	});
-	const { applyCapturedPayment } = await import("./store.server.ts");
+	const { applyCapturedPayment, checkOwnedPurchase } = await import("./store.server.ts");
 	assert.equal(
 		await applyCapturedPayment(captured, other, database),
 		"unknown",
@@ -270,14 +278,21 @@ test("migration and wallet settlement use real SQL and credit an order at most o
 		),
 		"invalid",
 	);
-	assert.equal(
-		await applyCapturedPayment(
-			{ ...captured, order_id: "order_SECOND", id: "pay_SECOND" },
-			undefined,
-			database,
-		),
-		"paid",
-	);
+	const pending = await sandbox.query("select id from subscription_purchases where provider_order_id='order_SECOND'");
+	const [second] = pending.rows as { id: string }[];
+	assert.ok(second);
+	const secondId = second.id;
+	const unexpected = () => { throw new Error("Should not contact Razorpay"); };
+	assert.equal(await checkOwnedPurchase(other, secondId, unexpected, database), "unavailable");
+	assert.equal(await checkOwnedPurchase(technician, secondId, async () => [
+		{ ...captured, order_id: "order_SECOND", id: "pay_SECOND", status: "authorized" },
+		{ ...captured, order_id: "order_SECOND", id: "pay_WRONGAMOUNT", amount: 1 },
+	], database), "pending");
+	assert.equal(await checkOwnedPurchase(technician, secondId, async (orderId) => {
+		assert.equal(orderId, "order_SECOND");
+		return [{ ...captured, order_id: orderId, id: "pay_SECOND" }];
+	}, database), "paid");
+	assert.equal(await checkOwnedPurchase(technician, secondId, unexpected, database), "paid");
 	const { rows } = await sandbox.query(
 		"select balance::text from technician_wallets",
 	);

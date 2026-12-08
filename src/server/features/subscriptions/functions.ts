@@ -7,6 +7,7 @@ import {
 	packageInput,
 	packageSearch,
 	packageStatusInput,
+	purchaseIdInput,
 } from "./model.ts";
 
 async function privateResponse() {
@@ -59,13 +60,15 @@ export const getTechnicianSubscriptions = createServerFn({ method: "GET" })
 		);
 		const { technicianProfileId } = await requireApprovedActiveTechnician();
 		const { readTechnicianSubscriptions } = await import("./store.server.ts");
-		const { getRazorpayTestConfig } = await import("./razorpay.server.ts");
+		const { getRazorpayTestAccess } = await import("./razorpay.server.ts");
+		const access = getRazorpayTestAccess();
 		return {
 			...(await readTechnicianSubscriptions(
 				technicianProfileId,
 				data.page ?? 1,
 			)),
-			checkoutReady: !!getRazorpayTestConfig(),
+			checkoutReady: access.ok,
+			checkoutUnavailableReason: access.ok ? null : access.reason,
 		};
 	});
 
@@ -78,11 +81,11 @@ export const beginSubscriptionPurchase = createServerFn({ method: "POST" })
 			"../../auth/guards.ts"
 		);
 		const { technicianProfileId } = await requireApprovedActiveTechnician();
-		const { createGatewayOrder, getRazorpayTestConfig } = await import(
+		const { createGatewayOrder, getRazorpayTestAccess } = await import(
 			"./razorpay.server.ts"
 		);
-		const config = getRazorpayTestConfig();
-		if (!config) return null;
+		const config = getRazorpayTestAccess();
+		if (!config.ok) return null;
 		const { startPurchase } = await import("./store.server.ts");
 		try {
 			const order = await startPurchase(
@@ -113,10 +116,10 @@ export const verifySubscriptionCheckout = createServerFn({ method: "POST" })
 			"../../auth/guards.ts"
 		);
 		const { technicianProfileId } = await requireApprovedActiveTechnician();
-		const { getGatewayPayment, getRazorpayTestConfig, validRazorpaySignature } =
+		const { getGatewayPayment, getRazorpayTestAccess, validRazorpaySignature } =
 			await import("./razorpay.server.ts");
-		const config = getRazorpayTestConfig();
-		if (!config) return { ok: false };
+		const config = getRazorpayTestAccess();
+		if (!config.ok) return { ok: false };
 		const { getOwnedPurchase, applyCapturedPayment } = await import(
 			"./store.server.ts"
 		);
@@ -145,4 +148,21 @@ export const verifySubscriptionCheckout = createServerFn({ method: "POST" })
 			console.error("Unable to verify a subscription payment.");
 			return { ok: false };
 		}
+	});
+
+export const checkSubscriptionPurchase = createServerFn({ method: "POST" })
+	.middleware([csrfMiddleware])
+	.validator(purchaseIdInput)
+	.handler(async ({ data }) => {
+		await privateResponse();
+		const { requireApprovedActiveTechnician } = await import("../../auth/guards.ts");
+		const { technicianProfileId } = await requireApprovedActiveTechnician();
+		const { getRazorpayTestAccess, listGatewayOrderPayments } = await import("./razorpay.server.ts");
+		const credentials = getRazorpayTestAccess();
+		if (!credentials.ok) return "unavailable" as const;
+		const { checkOwnedPurchase } = await import("./store.server.ts");
+		return checkOwnedPurchase(
+			technicianProfileId, data.purchaseId,
+			(orderId) => listGatewayOrderPayments(credentials, orderId),
+		);
 	});

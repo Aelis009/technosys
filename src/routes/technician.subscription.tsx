@@ -4,11 +4,14 @@ import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { Button } from "#/components/ui/Button";
 import { Pagination } from "#/components/ui/Pagination";
+import { Toast } from "#/components/ui/Toast";
+import { useToast } from "#/components/ui/useToast";
 import { PackageStats } from "#/features/subscriptions/PackageStats";
 import { loadRazorpayCheckout } from "#/features/subscriptions/razorpayCheckout";
 import { getRouteEntry } from "#/server/auth/state";
 import {
 	beginSubscriptionPurchase,
+	checkSubscriptionPurchase,
 	getTechnicianSubscriptions,
 	verifySubscriptionCheckout,
 } from "#/server/features/subscriptions/functions";
@@ -55,8 +58,9 @@ function TechnicianSubscriptions() {
 	const router = useRouter();
 	const [busy, setBusy] = useState<string | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
+	const [checking, setChecking] = useState<Partial<Record<string, boolean>>>({});
 	const [notice, setNotice] = useState("");
-	const [error, setError] = useState("");
+	const { toast, notify, dismissToast } = useToast();
 	if (
 		entry.status !== "authenticated" ||
 		!entry.user.roles.includes("technician") ||
@@ -76,7 +80,6 @@ function TechnicianSubscriptions() {
 		if (busy || !data?.checkoutReady) return;
 		setBusy(packageId);
 		setNotice("");
-		setError("");
 		try {
 			const Razorpay = await loadRazorpayCheckout();
 			const order = await beginSubscriptionPurchase({ data: { packageId } });
@@ -110,24 +113,40 @@ function TechnicianSubscriptions() {
 								signature: payment.razorpay_signature,
 							},
 						});
-						setNotice(
-							ok
-								? "Payment confirmed. Coins added to your wallet."
-								: "Payment is not confirmed yet. Check Purchase History before retrying.",
-						);
+						if (ok) notify("success", "Payment confirmed. Coins added to your wallet.");
+						else setNotice("Payment is not confirmed yet. Use Check payment in Purchase History before trying again.");
 						await router.invalidate();
 					} catch {
-						setNotice(
-							"Could not refresh the payment status. Check Purchase History before retrying.",
-						);
+						notify("error", "Could not refresh the payment status. Use Check payment in Purchase History.");
 					} finally {
 						setBusy(null);
 					}
 				},
 			}).open();
 		} catch {
-			setError("Unable to open Razorpay checkout. Try again later.");
+			notify("error", "Unable to open Razorpay checkout. Try again later.");
 			setBusy(null);
+		}
+	}
+
+	async function checkPayment(purchaseId: string) {
+		if (checking[purchaseId]) return;
+		setChecking((current) => ({ ...current, [purchaseId]: true }));
+		setNotice("");
+		try {
+			const result = await checkSubscriptionPurchase({ data: { purchaseId } });
+			if (result === "paid") {
+				notify("success", "Payment confirmed. Coins added to your wallet.");
+				await router.invalidate();
+			} else if (result === "pending") {
+				setNotice("Razorpay hasn’t confirmed a captured payment for this purchase yet.");
+			} else {
+				notify("error", "This payment couldn’t be verified.");
+			}
+		} catch {
+			notify("error", "Could not check this payment. Try again.");
+		} finally {
+			setChecking((current) => ({ ...current, [purchaseId]: false }));
 		}
 	}
 
@@ -141,11 +160,12 @@ function TechnicianSubscriptions() {
 					: null,
 			}}
 			coinBalance={data?.balance}
-			pageTitle="Subscriptions"
+			pageTitle="Coin Packages"
 			pageDescription="Buy one-time coin packages and view your purchase history."
 		>
 			{data ? (
 				<div className="space-y-6">
+					<Toast message={toast} onDismiss={dismissToast} />
 					<PackageStats
 						stats={[
 							{ label: "Wallet balance", value: `${data.balance} coins` },
@@ -155,11 +175,11 @@ function TechnicianSubscriptions() {
 					/>
 					{!data.checkoutReady && (
 						<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-							Checkout is unavailable. Razorpay test mode has not been
-							configured.
+							{data.checkoutUnavailableReason === "test-mode-only"
+								? "Coin checkout currently accepts Razorpay Test Mode keys only."
+								: "Coin checkout is unavailable. The Razorpay Test Mode Key ID and Key Secret are required."}
 						</p>
 					)}
-					{error && <p role="alert">{error}</p>}
 					{notice && (
 						<output className="block rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
 							{notice}
@@ -225,9 +245,7 @@ function TechnicianSubscriptions() {
 									setRefreshing(true);
 									void router
 										.invalidate()
-										.catch(() =>
-											setError("Could not refresh purchase history."),
-										)
+										.catch(() => notify("error", "Could not refresh purchase history."))
 										.finally(() => setRefreshing(false));
 								}}
 							>
@@ -263,6 +281,17 @@ function TechnicianSubscriptions() {
 												{purchaseDate.format(row.paidAt ?? row.createdAt)}
 											</p>
 										</div>
+										{!row.paidAt && data.checkoutReady && (
+											<Button
+												variant="outline"
+												size="sm"
+												isLoading={!!checking[row.id]}
+												aria-label={`Check payment for ${row.name}`}
+												onClick={() => void checkPayment(row.id)}
+											>
+												Check payment
+											</Button>
+										)}
 									</li>
 								))}
 							</ul>

@@ -59,7 +59,7 @@ status and booked-slot locking are deferred until booking records exist.
 
 Admins can add, edit, and activate one-time INR coin packages at `/admin/subscriptions`. Approved active technicians can browse active plans, see their balance, and view purchase history at `/technician/subscription`. Editing or deactivating a package does not change the price or coin amount on an existing order.
 
-Apply the Drizzle migrations with `npm run db:migrate`. For checkout, set `RAZORPAY_KEY_ID` (`rzp_test_…`), `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` on the server. Configure Razorpay Test Mode for automatic capture and register `payment.captured` at `https://<your-public-test-host>/api/razorpay/subscription-webhook` with the same webhook secret. Razorpay cannot deliver webhooks to localhost directly. Live Razorpay keys are intentionally rejected.
+Apply the Drizzle migrations with `npm run db:migrate`. For coin purchases, set `RAZORPAY_KEY_ID` (`rzp_test_…`) and `RAZORPAY_KEY_SECRET` on the server, and configure Razorpay Test Mode for automatic capture. A technician can use **Check payment** in Purchase History if checkout closes before the wallet updates. For automatic recovery without the technician returning, set `RAZORPAY_WEBHOOK_SECRET` and register `payment.captured` at `https://<your-public-test-host>/api/razorpay/subscription-webhook` with the same webhook secret. Razorpay cannot deliver webhooks to localhost directly. Live Razorpay keys are intentionally rejected.
 
 ### Booking Service Charge — Razorpay Test Mode
 

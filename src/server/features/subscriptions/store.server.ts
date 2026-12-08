@@ -198,6 +198,24 @@ export async function getOwnedPurchase(technicianId: string, orderId: string) {
 	return order;
 }
 
+export async function checkOwnedPurchase(
+	technicianId: string,
+	purchaseId: string,
+	listPayments: (orderId: string) => Promise<GatewayPayment[]>,
+	database: Pick<typeof db, "select" | "transaction"> = db,
+) {
+	const [order] = await database.select().from(purchases)
+		.where(and(eq(purchases.id, purchaseId), eq(purchases.technicianId, technicianId)));
+	if (!order) return "unavailable" as const;
+	if (order.paidAt) return "paid" as const;
+
+	const captured = (await listPayments(order.providerOrderId)).filter((payment) => matchesCapturedPayment(order, payment));
+	if (captured.length > 1) return "unavailable" as const;
+	if (captured.length === 0) return "pending" as const;
+	const result = await applyCapturedPayment(captured[0], technicianId, database);
+	return result === "paid" ? "paid" as const : "unavailable" as const;
+}
+
 export async function applyCapturedPayment(
 	payment: GatewayPayment,
 	technicianId?: string,

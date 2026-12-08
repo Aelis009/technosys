@@ -15,7 +15,7 @@ import { beginBookingCheckout, reconcileBookingPayments, reconcileBookingRefund,
 import type { BookingGateway } from "./booking-razorpay.server.ts";
 
 const pglite = process.env.TECHNOSYS_CUSTOMERS_TEST_PGLITE;
-test("coverage, private offers, deadlines and server-side book-again cooldown", { skip: pglite ? undefined : "PGlite not configured" }, async (t) => {
+test("booking coverage, offer fan-out, reservation expiry, checkout and refunds", { skip: pglite ? undefined : "PGlite not configured" }, async (t) => {
 	const { PGlite } = await import(pathToFileURL(pglite!).href);
 	const sandbox = new PGlite();
 	t.after(() => sandbox.close());
@@ -57,7 +57,7 @@ test("coverage, private offers, deadlines and server-side book-again cooldown", 
 	await sandbox.query(`insert into technician_subcategory_services(technician_id,subcategory_id,is_enabled) values
 		($1,$4,true),($2,$4,true),($3,$5,true)`, [tech, wrongPin, otherService, fan, switchboard]);
 	await sandbox.query(`insert into technician_availability_slots(technician_id,availability_date,start_hour) values
-		($1,'2026-12-08',10),($1,'2026-12-08',12),($2,'2026-12-08',13),($3,'2026-12-08',14)`, [tech, wrongPin, otherService]);
+		($1,'2026-12-08',10),($1,'2026-12-08',12),($2,'2026-12-08',12),($2,'2026-12-08',13),($3,'2026-12-08',12),($3,'2026-12-08',14)`, [tech, wrongPin, otherService]);
 
 	const now = new Date("2026-12-08T05:00:00Z"); // 10:30 IST
 	const input = sendBookingRequestSchema.parse({ addressId: home, categoryId: electrical, subcategoryId: fan, date: "2026-12-08", hour: 12, expectedChargePaise: 12500 });
@@ -88,9 +88,11 @@ test("coverage, private offers, deadlines and server-side book-again cooldown", 
 	const secondOwner = { id: otherServiceUser, technicianProfileId: otherService };
 	const unknownOwner = { id: wrongPinUser, technicianProfileId: wrongPin };
 	await sandbox.query("insert into technician_subcategory_services(technician_id,subcategory_id,is_enabled) values ($1,$2,true),($3,$4,true)", [otherService, fan, tech, switchboard]);
-	await sandbox.query("insert into technician_availability_slots(technician_id,availability_date,start_hour) values ($1,'2026-12-08',12),($2,'2026-12-08',15)", [otherService, tech]);
+	await sandbox.query("insert into technician_availability_slots(technician_id,availability_date,start_hour) values ($1,'2026-12-08',15)", [tech]);
 	const retried = await send({}, acceptedAt);
 	assert.ok(retried.ok && !retried.reused && retried.id !== sent.id);
+	const fanOut = await sandbox.query("select technician_id from technician_booking_offers where request_id=$1 order by technician_id", [retried.id]);
+	assert.deepEqual(fanOut.rows.map((row: { technician_id: string }) => row.technician_id), [tech, otherService].sort());
 	const otherInput = { ...input, addressId: otherHome };
 	const competing = await sendCustomerBookingRequest(db, otherCustomer, otherInput, atAcceptance);
 	const otherSlot = await sendCustomerBookingRequest(db, otherCustomer, { ...otherInput, subcategoryId: switchboard, hour: 15, expectedChargePaise: 15000 }, atAcceptance);

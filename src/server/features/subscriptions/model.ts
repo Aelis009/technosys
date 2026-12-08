@@ -3,6 +3,7 @@ import { z } from "zod";
 export const historyPageSize = 10;
 export const packagePageSize = 12;
 export const packageIdInput = z.strictObject({ packageId: z.uuid() });
+export const purchaseIdInput = z.strictObject({ purchaseId: z.uuid() });
 export const packageSearch = z.object({
 	q: z.string().trim().max(100).optional(),
 	status: z.enum(["active", "inactive"]).optional(),

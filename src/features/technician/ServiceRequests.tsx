@@ -213,7 +213,7 @@ export function ServiceRequests({
 			</div>
 			{data.eligible && (
 				<div className="mt-5 border-t border-slate-100 pt-4">
-					<h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Service subcategories</h3>
+					<h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Sub categories</h3>
 					{data.subcategoryServices.length ? (
 						<ul className="mt-2 space-y-2">
 							{data.subcategoryServices.map((service) => (

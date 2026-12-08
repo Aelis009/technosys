@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getServerEnv } from "../../env.ts";
 import { orderIdSchema, paymentIdSchema } from "../subscriptions/model.ts";
-import { gatewayPaymentSchema, gatewayRequest, getGatewayPayment } from "../subscriptions/razorpay.server.ts";
+import { gatewayRequest, getGatewayPayment, listGatewayOrderPayments } from "../subscriptions/razorpay.server.ts";
 
 export function getBookingRazorpayConfig() {
 	const env = getServerEnv();
@@ -38,11 +38,7 @@ export function bookingRazorpay(config: NonNullable<ReturnType<typeof getBooking
 			return order.id;
 		},
 		fetchPayment: (id: string) => getGatewayPayment(config, id),
-		async orderPayments(id: string) {
-			return z.object({ items: z.array(gatewayPaymentSchema) }).parse(
-				await gatewayRequest(config, `orders/${orderIdSchema.parse(id)}/payments`),
-			).items;
-		},
+		orderPayments: (id: string) => listGatewayOrderPayments(config, id),
 		async createRefund(paymentId: string, amount: number, key: string) {
 			return refundSchema.parse(await gatewayRequest(
 				config, `payments/${paymentIdSchema.parse(paymentId)}/refund`,
