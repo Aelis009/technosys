@@ -1,6 +1,11 @@
 import { createTransport } from "nodemailer";
 import { getServerEnv } from "./env.ts";
 
+export type EmailOptions = {
+	attachments?: { filename: string; content: Buffer; contentType: string }[];
+	messageId?: string;
+};
+
 export function serviceEmailSender() {
 	const env = getServerEnv();
 	const port = Number(env.SMTP_PORT ?? "587");
@@ -13,8 +18,8 @@ export function serviceEmailSender() {
 		connectionTimeout: 4000, greetingTimeout: 4000, socketTimeout: 4000,
 		disableFileAccess: true, disableUrlAccess: true,
 	});
-	return async (to: string, subject: string, text: string) => {
-		const result = await transport.sendMail({ from: env.EMAIL_FROM, to, subject, text });
+	return async (to: string, subject: string, text: string, options?: EmailOptions) => {
+		const result = await transport.sendMail({ from: env.EMAIL_FROM, to, subject, text, ...options });
 		if (!result.accepted.length) throw new Error("Email was not accepted.");
 	};
 }

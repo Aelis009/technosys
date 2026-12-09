@@ -29,7 +29,13 @@ export const verifyBookingVisitCode = createServerFn({ method: "POST" })
 		const { db } = await import("../../../db/index.ts");
 		const { getServerEnv } = await import("../../env.ts");
 		const { verifyVisitCode } = await import("./booking-visit.server.ts");
-		return verifyVisitCode(db, technician.technicianProfileId, data, getServerEnv().OTP_SECRET);
+		const result = await verifyVisitCode(db, technician.technicianProfileId, data, getServerEnv().OTP_SECRET);
+		if (result === "verified" && data.stage === "completion" && data.outcome === "completed") {
+			void import("./booking-invoices.server.ts")
+				.then(({ deliverBookingInvoice }) => deliverBookingInvoice(db, data.requestId))
+				.catch(() => console.error("Booking invoice delivery could not start; it remains queued."));
+		}
+		return result;
 	});
 
 export const getBookingRescheduleHours = createServerFn({ method: "GET" }).validator(rescheduleDateInput).handler(async ({ data }) => {

@@ -3,7 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import type { db } from "../../../db/index.ts";
 import {
-	bookingPayments as payments, bookingReservations as reservations, bookingVerificationCodes as codes,
+	bookingInvoices as invoices, bookingPayments as payments, bookingReservations as reservations, bookingVerificationCodes as codes,
 	customerBookingRequests as requests, users,
 } from "../../../db/schema.ts";
 import { bookingSlotLabel } from "./customer-requests-model.ts";
@@ -21,6 +21,8 @@ const maxAttempts = 5;
 function bookingForVisit(database: Reader, technicianId: string, requestId: string) {
 	return database.select({
 		arrivedAt: requests.arrivedAt, email: users.email, emailVerified: users.isEmailVerified,
+		customerName: users.name, customerPhone: users.mobile,
+		paymentId: payments.providerPaymentId, amountPaise: payments.amountPaise,
 		service: requests.serviceName, date: reservations.slotDate, hour: reservations.slotHour,
 		thread: reservations.chatThreadId,
 	}).from(requests)
@@ -102,6 +104,14 @@ export async function verifyVisitCode(
 			await tx.update(requests).set({ arrivedAt: now }).where(eq(requests.id, input.requestId));
 		} else {
 			if (!challenge.outcome) return "expired" as const;
+			if (challenge.outcome === "completed") {
+				if (!booking.paymentId) return "closed" as const;
+				await tx.insert(invoices).values({
+					requestId: input.requestId, recipientEmail: booking.email, customerName: booking.customerName,
+					customerPhone: booking.customerPhone, serviceName: booking.service, amountPaise: booking.amountPaise,
+					providerPaymentId: booking.paymentId, issuedAt: now, nextAttemptAt: now,
+				});
+			}
 			await tx.update(requests).set({ status: challenge.outcome, closedAt: now }).where(eq(requests.id, input.requestId));
 		}
 		await tx.delete(codes).where(key);

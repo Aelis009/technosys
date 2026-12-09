@@ -92,7 +92,10 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	};
 	t.after(() => { globalThis.fetch = originalFetch; });
 
-	const bookingEmails: { to: string; subject: string; text: string }[] = [];
+	const bookingEmails: {
+		to: string; subject: string; text: string;
+		attachments?: { filename: string; content: Buffer; contentType: string }[];
+	}[] = [];
 	const mailFixtureKey = "__technosysBookingTestEmails";
 	Object.assign(globalThis, { [mailFixtureKey]: bookingEmails });
 	const mockMailer = `export function createTransport() {
@@ -532,12 +535,23 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await customer.page.getByText("Arrival verified — service in progress.", { exact: true }).waitFor();
 	assert.equal(await customer.page.getByRole("button", { name: "Reschedule", exact: true }).count(), 0);
 	await verifyEmailedCode("completion", 1);
+	for (let attempt = 0; bookingEmails.length < 3 && attempt < 40; attempt++) await delay(100);
+	const invoiceEmail = bookingEmails[2];
+	assert.equal(invoiceEmail?.to, "Private-Customer@example.invalid");
+	assert.match(invoiceEmail.subject, /^Technosys invoice TS-\d{4}-\d+$/);
+	assert.equal(invoiceEmail.attachments?.length, 1);
+	assert.equal(invoiceEmail.attachments?.[0].contentType, "application/pdf");
+	assert.match(invoiceEmail.attachments?.[0].filename ?? "", /^TS-\d{4}-\d+\.pdf$/);
+	assert.ok(invoiceEmail.attachments?.[0].content.subarray(0, 5).equals(Buffer.from("%PDF-")));
 	await first.page.getByRole("link", { name: "Completed Bookings" }).click();
 	await first.page.getByText("Completed", { exact: true }).waitFor();
 	assert.equal(await first.page.getByRole("button", { name: /^Chat/ }).count(), 0);
 	assert.equal(await first.page.getByRole("link", { name: "Call", exact: true }).count(), 0);
 	await customer.page.getByRole("button", { name: "History (1)" }).click();
 	await customer.page.getByText("Completed.", { exact: true }).waitFor();
+	const { rows: [invoice] } = await pool.query("select amount_paise, provider_payment_id from booking_invoices");
+	assert.deepEqual(invoice, { amount_paise: 12500, provider_payment_id: "pay_Browser" });
+	assert.equal(bookingEmails.filter(({ subject }) => subject.startsWith("Technosys invoice")).length, 1);
 	assert.equal(await customer.page.getByRole("button", { name: /^Chat/ }).count(), 0);
 	assert.equal(await customer.page.getByRole("link", { name: "Call", exact: true }).count(), 0);
 	const feedback = await first.context.newPage();

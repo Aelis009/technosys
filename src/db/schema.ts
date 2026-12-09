@@ -636,6 +636,25 @@ export const bookingPayments = pgTable("booking_payments", {
 	and (${table.status} <> 'refunded' or ${table.providerRefundId} is not null)`),
 ]);
 
+export const bookingInvoices = pgTable("booking_invoices", {
+	requestId: uuid("request_id").primaryKey().references(() => customerBookingRequests.id, { onDelete: "restrict" }),
+	number: serial("number").notNull().unique(),
+	recipientEmail: varchar("recipient_email", { length: 255 }).notNull(),
+	customerName: varchar("customer_name", { length: 255 }),
+	customerPhone: varchar("customer_phone", { length: 20 }),
+	serviceName: text("service_name").notNull(),
+	amountPaise: integer("amount_paise").notNull(),
+	providerPaymentId: varchar("provider_payment_id", { length: 64 }).notNull(),
+	issuedAt: timestamp("issued_at", { withTimezone: true, mode: "date" }).notNull(),
+	attempts: integer("attempts").notNull().default(0),
+	nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+	sentAt: timestamp("sent_at", { withTimezone: true, mode: "date" }),
+}, (table) => [
+	check("booking_invoices_amount_paise_check", sql`${table.amountPaise} >= 100`),
+	check("booking_invoices_attempts_check", sql`${table.attempts} >= 0`),
+	index("booking_invoices_due_idx").on(table.nextAttemptAt, table.number).where(sql`${table.sentAt} is null`),
+]);
+
 export const bookingVerificationCodes = pgTable("booking_verification_codes", {
 	requestId: uuid("request_id").notNull().references(() => customerBookingRequests.id, { onDelete: "restrict" }),
 	stage: text("stage", { enum: ["arrival", "completion"] }).notNull(),

@@ -12,6 +12,7 @@ import { bookingPaymentWindowMs, bookingRetryMs, bookingSearchMs, sendBookingReq
 import { actOnTechnicianBookingOffer, readTechnicianBookingOffers } from "./technician-offers.server.ts";
 import { readAvailabilitySchedule, saveAvailabilitySchedule } from "../technician/availabilitySchedule.server.ts";
 import { beginBookingCheckout, checkOwnedBookingPayment, reconcileBookingPayments, reconcileBookingRefund, verifyBookingPayment } from "./booking-payments.server.ts";
+import { deliverBookingInvoice } from "./booking-invoices.server.ts";
 import type { BookingGateway } from "./booking-razorpay.server.ts";
 import { markBookingChatRead, readBookingChat, writeBookingChat } from "./booking-chat.server.ts";
 import { readTechnicianBookings } from "./technician-bookings.server.ts";
@@ -302,6 +303,7 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	assert.match(emails[2].subject, /visit-only completion/);
 	assert.equal(await verifyVisitCode(db, tech, { ...completion, outcome: "completed", code: emails[2].code }, keySecret, lateClock), "outcome-mismatch");
 	assert.equal(await verifyVisitCode(db, tech, { ...completion, code: emails[2].code }, keySecret, lateClock), "verified");
+	assert.deepEqual((await sandbox.query("select number from booking_invoices where request_id=$1", [replacement.id])).rows, []);
 	assert.equal(await saveBookingReview(db, otherCustomer, { ...chatBooking, rating: 5 }), "unavailable");
 	assert.equal(await saveBookingComplaint(db, otherCustomer, complaint), "unavailable");
 	assert.equal(await saveBookingComplaint(db, customer, complaint), "saved");
@@ -331,4 +333,33 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	const returnedChat = await readBookingChat(db, technicianChat, chatBooking);
 	assert.ok(returnedChat.ok && returnedChat.threadId !== chat.threadId);
 	assert.deepEqual(returnedChat.messages, []);
+
+	// Reuse the paid fixture to exercise the other closure outcome.
+	await sandbox.query("update customer_booking_requests set status='confirmed', closed_at=null where id=$1", [replacement.id]);
+	const serviceCompletion = { ...completion, outcome: "completed" as const };
+	assert.deepEqual(await sendVisitCode(db, tech, serviceCompletion, keySecret, mail, lateClock), { status: "sent" });
+	const verification = { ...serviceCompletion, code: emails[3].code };
+	assert.equal(await verifyVisitCode(db, tech, verification, keySecret, lateClock), "verified");
+	assert.equal(await verifyVisitCode(db, tech, verification, keySecret, lateClock), "closed");
+	assert.deepEqual((await sandbox.query(`select recipient_email, amount_paise, provider_payment_id
+		from booking_invoices where request_id=$1`, [replacement.id])).rows, [
+		{ recipient_email: "customer@example.invalid", amount_paise: 12500, provider_payment_id: "pay_First" },
+	]);
+	let invoiceTime = lateClock().getTime();
+	const invoiceClock = () => new Date(invoiceTime);
+	let sends = 0;
+	const sendInvoice = async () => {
+		sends++;
+		if (sends === 1) throw new Error("SMTP temporarily unavailable");
+	};
+	assert.equal(await deliverBookingInvoice(db, replacement.id, sendInvoice, invoiceClock), "failed");
+	assert.equal(await deliverBookingInvoice(db, replacement.id, sendInvoice, invoiceClock), "skipped");
+	invoiceTime += 2 * 60_000;
+	const deliveries = await Promise.all([
+		deliverBookingInvoice(db, replacement.id, sendInvoice, invoiceClock),
+		deliverBookingInvoice(db, replacement.id, sendInvoice, invoiceClock),
+	]);
+	assert.deepEqual(deliveries.sort(), ["sent", "skipped"]);
+	assert.equal(await deliverBookingInvoice(db, replacement.id, sendInvoice, invoiceClock), "skipped");
+	assert.equal(sends, 2);
 });
