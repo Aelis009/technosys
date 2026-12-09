@@ -9,8 +9,6 @@ import {
 } from "#/features/analytics/AnalyticsDashboard";
 import type { AdminDashboardAnalytics as DashboardData } from "#/server/features/admin/dashboard-analytics.server";
 
-type TechnicianCounts = Record<"total" | "pending" | "approved" | "rejected", number>;
-
 const technicianSearch = { search: "", status: "pending", category: "", page: 1 } as const;
 const linkClass = "font-semibold text-brand-700 underline underline-offset-2";
 const panelClass = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
@@ -28,14 +26,13 @@ const statusLabels = {
 const actionTones = {
 	amber: "border-amber-100 bg-amber-50 text-amber-950",
 	rose: "border-rose-100 bg-rose-50 text-rose-950",
-	neutral: "border-slate-200 bg-white text-slate-900",
 };
 
-function ActionCard({ label, value, detail, tone = "neutral", children }: {
+function ActionCard({ label, value, detail, tone, children }: {
 	label: string;
 	value?: number;
 	detail: string;
-	tone?: keyof typeof actionTones;
+	tone: keyof typeof actionTones;
 	children: ReactNode;
 }) {
 	return (
@@ -54,7 +51,7 @@ function DashboardActions({ data }: { data?: DashboardData }) {
 	return (
 		<section aria-labelledby="admin-dashboard-actions" className="space-y-2">
 			<h2 id="admin-dashboard-actions" className="text-lg font-semibold text-slate-900">Review & follow-up</h2>
-			<div className="grid gap-4 lg:grid-cols-3">
+			<div className="grid gap-4 sm:grid-cols-2">
 				<ActionCard label="Pending approvals" tone="amber" value={total} detail="Current queue · applications, services and profile changes">
 					<Link to="/admin/technicians" search={technicianSearch} className={linkClass}>Applications</Link>
 					<Link to="/admin/technicians/service-requests" search={{ status: "pending" }} className={linkClass}>Services</Link>
@@ -62,28 +59,6 @@ function DashboardActions({ data }: { data?: DashboardData }) {
 				</ActionCard>
 				<ActionCard label="Submitted complaints" tone="rose" value={data?.snapshot.submittedComplaints} detail="All submissions to date">
 					<Link to="/admin/feedback" search={{ tab: "complaints" }} className={linkClass}>View complaints</Link>
-				</ActionCard>
-				<ActionCard label="Payment reviews" value={data?.snapshot.paymentReviews} detail="Current manual review queue · Razorpay Test Mode">
-					<a href="https://dashboard.razorpay.com/" target="_blank" rel="noreferrer" className={linkClass}>
-						Open Razorpay dashboard
-					</a>
-					{data && data.paymentReviewRows.length > 0 && (
-						<details className="w-full">
-							<summary className={`w-fit cursor-pointer ${linkClass}`}>View booking receipts</summary>
-							<p className="mt-2 text-xs text-slate-600">
-								Showing {data.paymentReviewRows.length} of {data.snapshot.paymentReviews}, newest payment attempts first.
-								Use these receipts to look up records in Razorpay Test Mode.
-							</p>
-							<ul className="mt-1 divide-y divide-slate-100 text-xs">
-								{data.paymentReviewRows.map(({ requestId, status }) => (
-									<li key={requestId} className="py-2">
-										<p>{status === "review" ? "Order creation review" : "Refund review"}</p>
-										<code className="wrap-anywhere text-slate-600">booking_{requestId.replaceAll("-", "")}</code>
-									</li>
-								))}
-							</ul>
-						</details>
-					)}
 				</ActionCard>
 			</div>
 		</section>
@@ -213,28 +188,5 @@ export function AdminDashboardAnalytics({ data, unavailable }: { data?: Dashboar
 			</div>
 			<TechnicianPerformance data={data} emptyMessage={emptyMessage ?? "No technician activity in this date range."} />
 		</>
-	);
-}
-
-export function TechnicianApplicationCounts({ counts, unavailable }: { counts?: TechnicianCounts; unavailable: boolean }) {
-	return (
-		<section aria-labelledby="admin-application-counts" className="space-y-2">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div>
-					<h2 id="admin-application-counts" className="text-lg font-semibold text-slate-900">Technician applications</h2>
-					<p className="text-xs text-slate-600">Current snapshot · non-archived technicians</p>
-				</div>
-				<Link to="/admin/technicians" search={technicianSearch} className={`text-sm ${linkClass}`}>View technician requests</Link>
-			</div>
-			{unavailable && <output className="block text-sm text-rose-700">
-				{counts ? "Technician counts couldn’t be refreshed. Showing the last loaded counts." : "Technician counts couldn’t be loaded."}
-			</output>}
-			<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-				<AnalyticsStat label="Total technicians" value={counts?.total ?? "—"} />
-				<AnalyticsStat label="Pending technicians" value={counts?.pending ?? "—"} />
-				<AnalyticsStat label="Approved technicians" value={counts?.approved ?? "—"} />
-				<AnalyticsStat label="Rejected technicians" value={counts?.rejected ?? "—"} />
-			</div>
-		</section>
 	);
 }

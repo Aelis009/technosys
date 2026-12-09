@@ -1,7 +1,7 @@
 import { liveQuery } from "#/features/live/live-query";
 import { getAdminBookingFeedback } from "#/server/features/admin/booking-feedback";
 import { getTechnicianControlHistory } from "#/server/features/admin/technician-controls";
-import { getTechnicianCounts, getTechnicianRequest, getTechnicianRequests, type listSchema } from "#/server/features/admin/technicians";
+import { getTechnicianRequest, getTechnicianRequests, type listSchema } from "#/server/features/admin/technicians";
 import { getAdminCustomers } from "#/server/features/customer/admin-list";
 import type { parseCustomerSearch } from "#/server/features/customer/admin-model";
 import { getAdminCategories } from "#/server/features/service-categories/admin-list";
@@ -39,10 +39,6 @@ export function adminCustomersQuery(scope: string, data: ReturnType<typeof parse
 export function adminPackagesQuery(scope: string, data: ReturnType<typeof packageSearch.parse>) {
 	return liveQuery(scope, ["admin-packages", data], ["admin"],
 		({ signal }) => getAdminPackages({ data, signal }));
-}
-
-export function technicianCountsQuery(scope: string) {
-	return liveQuery(scope, ["technician-counts"], ["admin"], ({ signal }) => getTechnicianCounts({ signal }));
 }
 
 export function adminTechniciansQuery(scope: string, data: ReturnType<typeof listSchema.parse>) {

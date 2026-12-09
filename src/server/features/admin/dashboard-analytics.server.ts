@@ -31,13 +31,8 @@ type Snapshot = {
 	newCustomers: number;
 	newCustomersToday: number;
 	submittedComplaints: number;
-	paymentReviews: number;
 	undatedRefundCount: number;
 	undatedRefundPaise: number;
-};
-type PaymentReview = {
-	requestId: string;
-	status: "review" | "refund_review";
 };
 type TechnicianActivity = {
 	id: string;
@@ -148,7 +143,6 @@ async function readSnapshot(database: Database, range: Range, today: Range) {
 			(select count(*)::int from ${users}
 			 where ${users.accountType} = 'customer' and ${inRange(users.createdAt, today)}) as "newCustomersToday",
 			(select count(*)::int from ${complaints}) as "submittedComplaints",
-			count(*) filter (where ${payments.status} in ('review', 'refund_review'))::int as "paymentReviews",
 			count(*) filter (where ${payments.status} = 'refunded' and ${payments.refundedAt} is null)::int as "undatedRefundCount",
 			coalesce(sum(${payments.amountPaise}) filter (
 				where ${payments.status} = 'refunded' and ${payments.refundedAt} is null
@@ -156,15 +150,6 @@ async function readSnapshot(database: Database, range: Range, today: Range) {
 		from ${payments}
 	`);
 	return snapshot;
-}
-
-async function readPaymentReviews(database: Database) {
-	const { rows } = await database.execute<PaymentReview>(sql`
-		select ${payments.requestId} as "requestId", ${payments.status} as status
-		from ${payments} where ${payments.status} in ('review', 'refund_review')
-		order by ${payments.createdAt} desc, ${payments.requestId} desc limit 10
-	`);
-	return rows;
 }
 
 async function readTechnicianPerformance(database: Database, range: Range) {
@@ -210,7 +195,6 @@ export async function readAdminDashboardAnalytics(database: Database, range: Ran
 	const chargesByCategory = await readCategoryCharges(database, range);
 	const snapshot = await readSnapshot(database, range, todayRange);
 	const pendingApprovals = await readPendingReviewCounts(database);
-	const paymentReviewRows = await readPaymentReviews(database);
 	const performance = await readTechnicianPerformance(database, range);
 	return {
 		from: range.from,
@@ -228,7 +212,6 @@ export async function readAdminDashboardAnalytics(database: Database, range: Ran
 		verifiedCollections: daily.reduce((total, day) => total + day.bookingCharges + day.coinPackageSales, 0),
 		snapshot,
 		pendingApprovals,
-		paymentReviewRows,
 		statusMix,
 		chargesByCategory,
 		...performance,

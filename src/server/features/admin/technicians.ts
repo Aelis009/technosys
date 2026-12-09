@@ -26,25 +26,6 @@ export const reviewSchema = z
 		message: "A rejection reason is required.",
 	});
 
-export const getTechnicianCounts = createServerFn({ method: "GET" }).handler(
-	async () => {
-		await requireAdmin();
-		const { db } = await import("../../../db/index.ts");
-		const { technicianProfiles } = await import("../../../db/schema.ts");
-		const rows = await db
-			.select({ status: technicianProfiles.verificationStatus, total: count() })
-			.from(technicianProfiles)
-			.where(sql`${technicianProfiles.archivedAt} is null`)
-			.groupBy(technicianProfiles.verificationStatus);
-		return {
-			total: rows.reduce((n, row) => n + row.total, 0),
-			pending: rows.find((row) => row.status === "pending")?.total ?? 0,
-			approved: rows.find((row) => row.status === "approved")?.total ?? 0,
-			rejected: rows.find((row) => row.status === "rejected")?.total ?? 0,
-		};
-	},
-);
-
 export const getTechnicianRequests = createServerFn({ method: "GET" })
 	.validator((raw: unknown) => listSchema.parse(raw))
 	.handler(async ({ data }) => {

@@ -6,8 +6,7 @@ import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { AnalyticsToolbar } from "#/features/analytics/AnalyticsDashboard";
-import { technicianCountsQuery } from "#/features/admin/admin-queries";
-import { AdminDashboardAnalytics, TechnicianApplicationCounts } from "#/features/admin/analytics/AdminDashboardAnalytics";
+import { AdminDashboardAnalytics } from "#/features/admin/analytics/AdminDashboardAnalytics";
 import { adminDashboardQuery } from "#/features/admin/analytics/admin-dashboard-query";
 import { accountScope, useAccountScope } from "#/features/live/live-query";
 import { analyticsRangeInput } from "#/lib/analytics-range";
@@ -29,11 +28,8 @@ export const Route = createFileRoute("/admin/dashboard")({
 		const scope = accountScope(context.auth);
 		const { entry, queryClient } = context;
 		if (!scope || entry.status !== "authenticated" || !entry.user.roles.includes("admin")) return null;
-		const [analytics, counts] = await Promise.all([
-			queryClient.fetchQuery(adminDashboardQuery(scope, deps)).catch(() => undefined),
-			queryClient.fetchQuery(technicianCountsQuery(scope)).catch(() => undefined),
-		]);
-		return { scope, range: deps, analytics, counts };
+		const analytics = await queryClient.fetchQuery(adminDashboardQuery(scope, deps)).catch(() => undefined);
+		return { scope, range: deps, analytics };
 	},
 	headers: () => ({ "Cache-Control": "private, no-store" }),
 	component: AdminDashboardPage,
@@ -69,23 +65,17 @@ function AdminDashboardContent({ scope }: { scope: string }) {
 		initialDataUpdatedAt: initialAnalytics ? Date.parse(initialAnalytics.asOf) : undefined,
 		placeholderData: keepPreviousData,
 	});
-	const counts = useQuery({
-		...technicianCountsQuery(scope),
-		initialData: initial?.scope === scope ? initial.counts : undefined,
-	});
 	const { data } = analytics;
 
 	async function refresh() {
 		setIsRefreshing(true);
-		const results = await Promise.allSettled([
-			analytics.refetch({ cancelRefetch: false, throwOnError: true }),
-			counts.refetch({ cancelRefetch: false, throwOnError: true }),
-		]);
-		setIsRefreshing(false);
-		if (results.some(({ status }) => status === "rejected")) {
-			notify("error", "Some dashboard data couldn’t be refreshed.");
-		} else {
+		try {
+			await analytics.refetch({ cancelRefetch: false, throwOnError: true });
 			notify("success", "Dashboard refreshed.");
+		} catch {
+			notify("error", "Dashboard couldn’t be refreshed.");
+		} finally {
+			setIsRefreshing(false);
 		}
 	}
 
@@ -108,7 +98,6 @@ function AdminDashboardContent({ scope }: { scope: string }) {
 				) : analytics.isPlaceholderData ? "Loading the new date range…" : !data && "Loading dashboard analytics…"}
 			</output>
 			<AdminDashboardAnalytics data={data} unavailable={analytics.isError} />
-			<TechnicianApplicationCounts counts={counts.data} unavailable={counts.isError} />
 			</div>
 			<Toast message={toast} onDismiss={dismissToast} />
 		</div>

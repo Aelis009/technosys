@@ -96,10 +96,9 @@ test("uses local event dates, keeps late captures and refunds separate, and rank
 	assert.equal(data.completedServices, 4);
 	assert.equal(data.verifiedCollections, 2700);
 	assert.deepEqual(data.snapshot, {
-		activeTechnicians: 1, newCustomers: 1, newCustomersToday: 0, submittedComplaints: 1, paymentReviews: 2,
+		activeTechnicians: 1, newCustomers: 1, newCustomersToday: 0, submittedComplaints: 1,
 		undatedRefundCount: 1, undatedRefundPaise: 300,
 	});
-	assert.deepEqual(data.paymentReviewRows.map(({ status }) => status), ["review", "refund_review"]);
 	assert.deepEqual(data.pendingApprovals, { applications: 1, services: 1, identity: 0, bank: 1 });
 	assert.deepEqual(data.today, { requests: 1, completed: 3, collections: 1800, customers: 0 });
 	assert.deepEqual(data.chargesByCategory, [{ category: "Plumbing", paise: 600 }, { category: "Electrical", paise: 300 }]);
@@ -121,7 +120,6 @@ test("uses local event dates, keeps late captures and refunds separate, and rank
 	assert.deepEqual(empty.topRated, []);
 	assert.deepEqual(empty.today, data.today);
 	assert.equal(empty.snapshot.activeTechnicians, data.snapshot.activeTechnicians);
-	assert.equal(empty.snapshot.paymentReviews, data.snapshot.paymentReviews);
 	const afterPaymentWindow = new Date("2026-12-10T15:00:00Z");
 	const tomorrow = await readAdminDashboardAnalytics(database, resolveAnalyticsRange({
 		preset: "custom", from: "2026-12-10", to: "2026-12-10",

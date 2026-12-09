@@ -587,6 +587,9 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await admin.page.goto(`${origin}/admin/dashboard`);
 	const adminTotals = admin.page.getByRole("region", { name: "Dashboard totals" });
 	await adminTotals.getByText("₹125.00", { exact: true }).waitFor();
+	assert.equal(await admin.page.getByRole("heading", { name: "Payment reviews" }).count(), 0);
+	assert.equal(await admin.page.getByRole("heading", { name: "Technician applications", exact: true }).count(), 0);
+	await admin.page.getByRole("heading", { name: "Pending approvals" }).waitFor();
 	await buyer.context.route("https://checkout.razorpay.com/v1/checkout.js", (route: any) => route.fulfill({
 		contentType: "application/javascript",
 		body: "window.Razorpay = class { constructor(options) { this.options = options; } open() { window.__walletCheckout = this.options; } };",
@@ -699,6 +702,27 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 		assert.ok(await customer.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
 			"Booking dialog page should not scroll horizontally on mobile");
 		t.diagnostic(`Local HTTP issues: ${[...failedLocalRequests].join(", ") || "none"}`);
+	}
+	await admin.page.goto(`${origin}/admin/categories`);
+	const categoryPagination = admin.page.getByRole("navigation", { name: "Pagination" });
+	await categoryPagination.getByText("Page 1 of 1", { exact: true }).waitFor();
+	assert.ok(await categoryPagination.getByRole("button", { name: "Next" }).isDisabled());
+	await admin.page.getByRole("link", { name: "Sub Service Categories", exact: true }).click();
+	await categoryPagination.getByText("Page 1 of 1", { exact: true }).waitFor();
+	assert.ok(await categoryPagination.getByRole("button", { name: "Next" }).isDisabled());
+
+	await pool.query(`insert into service_categories(name, is_active)
+		select 'Pagination Category ' || lpad(index::text, 2, '0'), false from generate_series(1, 21) as index`);
+	await pool.query(`insert into sub_service_categories(category_id, name, description, coins_required, is_active)
+		select $1, 'Pagination Service ' || lpad(index::text, 2, '0'), 'Pagination fixture', 1, false from generate_series(1, 21) as index`, [category.id]);
+	for (const path of ["/admin/categories?status=inactive", "/admin/categories?tab=sub&status=inactive"]) {
+		await admin.page.goto(`${origin}${path}`);
+		await categoryPagination.getByText("1–20 of 21", { exact: true }).waitFor();
+		await categoryPagination.getByRole("button", { name: "Next" }).click();
+		await categoryPagination.getByText("21–21 of 21", { exact: true }).waitFor();
+		assert.equal(new URL(admin.page.url()).searchParams.get("status"), "inactive");
+		await categoryPagination.getByRole("button", { name: "Previous" }).click();
+		await categoryPagination.getByText("1–20 of 21", { exact: true }).waitFor();
 	}
 	assert.deepEqual(browserErrors, []);
 });

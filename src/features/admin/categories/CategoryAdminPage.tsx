@@ -162,16 +162,14 @@ export function CategoryAdminPage({
 						/>
 						<section aria-label={`${title} list`} className="overflow-hidden rounded-2xl bg-white shadow-md">
 							<CategoryRows kind={kind} list={list} open={open} />
-							{list.totalItems > categoryPageSize && (
-								<div className="border-t border-slate-100 px-4 py-3">
-									<Pagination
-										page={list.page}
-										totalItems={list.totalItems}
-										pageSize={categoryPageSize}
-										onPageChange={(page) => onSearch({ ...search, page: page > 1 ? page : undefined })}
-									/>
-								</div>
-							)}
+							<div className="border-t border-slate-100 px-4 py-3">
+								<Pagination
+									page={list.page}
+									totalItems={list.totalItems}
+									pageSize={categoryPageSize}
+									onPageChange={(page) => onSearch({ ...search, page: page > 1 ? page : undefined })}
+								/>
+							</div>
 						</section>
 					</>
 				) : (
