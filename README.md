@@ -30,6 +30,10 @@ Copy `.env.example` to `.env.local` and set `DATABASE_URL` to a PostgreSQL conne
 
 Keep credentials in `.env.local` or deployment environment settings; do not commit them.
 
+### Live updates
+
+Apply `npm run db:migrate` to install the live-update triggers. Open pages receive change notifications through `/api/events` and refetch the current data. PostgreSQL `LISTEN` needs a connection that forwards asynchronous notifications. If your pooler does not forward them, set `REALTIME_DATABASE_URL` to a direct PostgreSQL connection to the same database. Configure any reverse proxy to stream `/api/events` without buffering. While notifications are unavailable, visible pages refresh their data about every three seconds.
+
 Production SMS OTPs use [Twilio Verify](https://www.twilio.com/docs/verify). Set
 `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` (the `VA…`
 SID under **Identity → Verify → Services**, not a `VE…` ID from a test

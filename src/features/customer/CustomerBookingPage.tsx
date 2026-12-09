@@ -3,6 +3,8 @@ import { ArrowLeft, Check, ClipboardList } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
+import { BookingContactActions } from "#/features/bookings/BookingContactActions";
+import { useLiveUpdates } from "#/features/live/LiveUpdates";
 import { BookingPaymentButton } from "#/features/customer/BookingPaymentButton";
 import { paiseToRupees } from "#/lib/rupees";
 import { bookingRetryMs, bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
@@ -10,7 +12,21 @@ import { getCustomerBookingRequests } from "#/server/features/bookings/customer-
 
 type Requests = Awaited<ReturnType<typeof getCustomerBookingRequests>>;
 type RequestRow = Requests["rows"][number];
+const bookingTopics = ["booking", "chat", "catalog", "profile"] as const;
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
+
+function paymentWindowEnded(row: RequestRow, now: number) {
+	return row.status === "payment-expired" || (row.status === "accepted" && row.paymentDeadline !== null && now >= row.paymentDeadline);
+}
+
+function searchEnded(row: RequestRow, now: number) {
+	return row.status === "expired" || (row.status === "searching" && now >= row.expiresAt);
+}
+
+function bookingInHistory(row: RequestRow, now: number) {
+	return searchEnded(row, now) || paymentWindowEnded(row, now)
+		|| row.status === "completed" || row.status === "visit_only" || row.status === "cancelled";
+}
 
 function remaining(deadline: number, now: number) {
 	const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
@@ -21,11 +37,16 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 	row: RequestRow; now: number; checkoutEnabled: boolean; refresh: () => Promise<void>;
 	notify: ReturnType<typeof useToast>["notify"];
 }) {
-	const ended = row.status === "expired" || (row.status === "searching" && now >= row.expiresAt);
+	const ended = searchEnded(row, now);
 	const searching = row.status === "searching" && !ended;
-	const paymentExpired = row.status === "payment-expired" || (row.status === "accepted" && row.paymentDeadline !== null && now >= row.paymentDeadline);
+	const paymentExpired = paymentWindowEnded(row, now);
 	const paymentPending = row.status === "accepted" && !paymentExpired;
 	const confirmed = row.status === "confirmed";
+	const completed = row.status === "completed";
+	const visitOnly = row.status === "visit_only";
+	const cancelled = row.status === "cancelled";
+	const progress = completed || visitOnly ? 3 : row.technician ? 1 : 0;
+	const technicianName = row.technician?.name ?? "Technician";
 	const paymentNeedsReview = row.paymentStatus === "review" || row.paymentStatus === "creating";
 	const refundStatus = row.paymentStatus === "refund_pending" ? "Full refund pending."
 		: row.paymentStatus === "refund_review" ? "Refund needs support review."
@@ -46,23 +67,33 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 						<h2 className="break-words font-bold text-slate-950">{row.serviceName}</h2>
 						<p className="mt-0.5 text-sm font-semibold text-brand-700">₹{paiseToRupees(row.charge)}</p>
 						<p className="mt-2 text-sm text-slate-600">{dateFormat.format(new Date(`${row.date}T00:00:00Z`))} · {bookingSlotLabel(row.hour)} IST</p>
-						{!confirmed && <p className="mt-1 text-sm text-slate-600">Technician details and chat unlock after payment is verified.</p>}
+						{row.technician ? (
+							<div className="mt-2 text-sm text-slate-700">
+								<p><strong>Technician:</strong> {technicianName}</p>
+								{row.technician.phone && <p><strong>Phone:</strong> {row.technician.phone}</p>}
+							</div>
+						) : !ended && !paymentExpired && !cancelled && (
+							<p className="mt-1 text-sm text-slate-600">Technician details and chat unlock after payment is verified.</p>
+						)}
 					</div>
 				</div>
 				<ol aria-label="Booking progress" className="grid grid-cols-4 gap-2 text-center lg:min-w-68">
-					{["Requested", "Confirmed", "In progress", "Completed"].map((step, index) => (
-						<li key={step} className="flex flex-col items-center gap-1 text-xs text-slate-600" aria-current={index === (confirmed ? 1 : 0) && !ended ? "step" : undefined}>
-							<span className={`grid size-7 place-items-center rounded-full ${index === 0 || (index === 1 && confirmed) ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-								{index === 0 || (index === 1 && confirmed) ? <Check aria-hidden="true" className="size-4" /> : index + 1}
+					{["Requested", "Confirmed", "In progress", visitOnly ? "Visit only" : "Completed"].map((step, index) => {
+						const reached = index <= progress && !(visitOnly && index === 2);
+						return (
+						<li key={step} className="flex flex-col items-center gap-1 text-xs text-slate-600" aria-current={index === progress && !ended && !cancelled && !paymentExpired ? "step" : undefined}>
+							<span className={`grid size-7 place-items-center rounded-full ${reached ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+								{reached ? <Check aria-hidden="true" className="size-4" /> : index + 1}
 							</span>
 							{step}
 						</li>
-					))}
+						);
+					})}
 				</ol>
 			</div>
 			<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
 				<p role="status" className="text-sm font-semibold text-slate-800">
-					{confirmed ? "Payment verified — booking confirmed." : ended ? "No technician accepted." : searching ? "Finding a technician…" : paymentExpired
+					{completed ? "Completed." : visitOnly ? "Visit only." : cancelled ? "Cancelled." : confirmed ? "Payment verified — booking confirmed." : ended ? "No technician accepted." : searching ? "Finding a technician…" : paymentExpired
 						? refundStatus ? "Booking not confirmed." : "Payment window expired. The slot has been released." : "Technician accepted — payment pending."}
 				</p>
 				{searching && <span className="text-sm tabular-nums text-slate-600">{remaining(row.expiresAt, now)}</span>}
@@ -79,6 +110,10 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 							Book Again
 						</Link>
 					)
+				)}
+				{row.technician && (
+					<BookingContactActions requestId={row.id} name={technicianName} phone={row.technician.phone}
+						unread={row.unreadMessages} notify={notify} onRead={() => void refresh().catch(() => {})} />
 				)}
 			</div>
 			{paymentPending && (!checkoutEnabled || paymentNeedsReview) && (
@@ -97,8 +132,14 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 	const [requests, setRequests] = useState(initialRequests);
 	const [offset, setOffset] = useState(() => initialRequests.serverNow - Date.now());
 	const [now, setNow] = useState(initialRequests.serverNow);
-	const hasCountdown = requests.rows.some((row) => row.status === "searching" || row.status === "accepted" || (row.retryAt !== null && row.retryAt > now));
-	const hasPending = requests.rows.some((row) => row.status === "searching" || row.status === "accepted" || row.paymentStatus === "refund_pending");
+	const [selectedView, setSelectedView] = useState<"current" | "history">();
+	const current = requests.rows.filter((row) => !bookingInHistory(row, now));
+	const history = requests.rows.filter((row) => bookingInHistory(row, now));
+	const view = selectedView ?? (current.length || !history.length ? "current" : "history");
+	const visible = view === "current" ? current : history;
+	const hasCountdown = requests.rows.some((row) =>
+		((row.status === "searching" || row.status === "expired") && now < row.expiresAt + bookingRetryMs)
+		|| (row.status === "accepted" && row.paymentDeadline !== null && now < row.paymentDeadline));
 
 	const refresh = useCallback(async () => {
 		const updated = await getCustomerBookingRequests();
@@ -106,6 +147,7 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 		setNow(updated.serverNow);
 		setRequests((previous) => previous.serverNow > updated.serverNow ? previous : updated);
 	}, []);
+	useLiveUpdates(bookingTopics, refresh);
 
 	useEffect(() => {
 		if (sent === undefined) return;
@@ -119,17 +161,6 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 		return () => window.clearInterval(timer);
 	}, [hasCountdown, offset]);
 
-	useEffect(() => {
-		if (!hasPending) return;
-		let running = false;
-		const timer = window.setInterval(() => {
-			if (running) return;
-			running = true;
-			void refresh().catch(() => { /* A later poll will retry. */ }).finally(() => { running = false; });
-		}, 5000);
-		return () => window.clearInterval(timer);
-	}, [hasPending, refresh]);
-
 	return (
 		<div className="bg-slate-50 px-4 py-8 sm:px-6 sm:py-12">
 			<div className="mx-auto max-w-5xl rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
@@ -140,12 +171,22 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 						<ArrowLeft aria-hidden="true" className="size-4" /> Browse services
 					</Link>
 				</div>
-				{requests.rows.length ? (
-					<ul className="space-y-3">{requests.rows.map((row) => (
+				<div aria-label="Booking views" className="mb-4 flex gap-2">
+					{(["current", "history"] as const).map((option) => (
+						<button key={option} type="button" aria-pressed={view === option} onClick={() => setSelectedView(option)}
+							className={`rounded-lg border px-3 py-2 text-sm font-semibold ${view === option ? "border-brand-200 bg-brand-50 text-brand-800" : "border-slate-200 text-slate-700"}`}>
+							{option === "current" ? `Current (${current.length})` : `History (${history.length})`}
+						</button>
+					))}
+				</div>
+				{visible.length ? (
+					<ul className="space-y-3">{visible.map((row) => (
 						<BookingCard key={row.id} row={row} now={now} checkoutEnabled={requests.checkoutEnabled} refresh={refresh} notify={notify} />
 					))}</ul>
 				) : (
-					<p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">No booking requests yet. Choose a service from the home page to get started.</p>
+					<p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+						{view === "history" ? "No past bookings yet." : "No current bookings. Browse services to send a request."}
+					</p>
 				)}
 			</div>
 		</div>

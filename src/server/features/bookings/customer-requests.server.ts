@@ -14,10 +14,13 @@ import {
 	bookingRetryMs, bookingSearchMs, type bookingCoverageSchema, type bookingSlotsSchema, type sendBookingRequestSchema,
 } from "./customer-requests-model.ts";
 import { unreservedSlot } from "./reservations.server.ts";
+import { unreadBookingChat } from "./booking-chat.server.ts";
+import { verifiedBooking } from "./paid-booking.server.ts";
 
 type Database = Omit<typeof db, "$client">;
 type Reader = Pick<Database, "select" | "selectDistinct">;
 const technicianAddress = alias(addresses, "booking_technician_address");
+const assignedTechnician = alias(users, "booking_assigned_technician");
 const addressSelection = {
 	id: addresses.id,
 	label: addresses.label,
@@ -95,24 +98,33 @@ export async function bookingAvailableHours(database: Reader, customerId: string
 export async function listCustomerBookingRequests(database: Reader, customerId: string, now = new Date()) {
 	const rows = await database.select({
 		id: requests.id, status: requests.status, categoryId: services.categoryId, categoryName: requests.categoryName,
-		addressId: requests.addressId, address: requests.addressSnapshot, subcategoryId: requests.subcategoryId,
+		addressId: requests.addressId, subcategoryId: requests.subcategoryId,
 		serviceName: requests.serviceName, charge: requests.serviceChargePaise, date: requests.slotDate, hour: requests.slotHour,
 		imageUrl: services.imageUrl,
 		expiresAt: requests.expiresAt, payUntil: reservations.expiresAt, reservationReleasedAt: reservations.releasedAt,
 		paymentStatus: payments.status,
+		technicianName: assignedTechnician.name,
+		technicianPhone: assignedTechnician.mobile,
+		assignedId: technicians.id,
+		unreadMessages: unreadBookingChat("customer"),
 	}).from(requests).innerJoin(services, eq(services.id, requests.subcategoryId))
 		.leftJoin(reservations, eq(reservations.requestId, requests.id))
 		.leftJoin(payments, eq(payments.requestId, requests.id))
+		.leftJoin(technicians, and(eq(technicians.id, reservations.technicianId), verifiedBooking()))
+		.leftJoin(assignedTechnician, eq(assignedTechnician.id, technicians.userId))
 		.where(eq(requests.customerId, customerId)).orderBy(desc(requests.createdAt), desc(requests.id)).limit(50);
 	return {
 		serverNow: now.getTime(),
-		rows: rows.map(({ reservationReleasedAt, payUntil, ...row }) => {
+		rows: rows.map(({ reservationReleasedAt, payUntil, assignedId, technicianName, technicianPhone, ...row }) => {
 			const expiresAt = row.expiresAt.getTime();
 			const paymentDeadline = payUntil?.getTime() ?? null;
 			const status = row.status === "searching" && expiresAt <= now.getTime()
 				? "expired" : row.status === "accepted" && (reservationReleasedAt || paymentDeadline === null || paymentDeadline <= now.getTime())
 					? "payment-expired" : row.status;
-			return { ...row, status, expiresAt, paymentDeadline, retryAt: status === "expired" ? expiresAt + bookingRetryMs : null };
+			return {
+				...row, status, expiresAt, paymentDeadline, retryAt: status === "expired" ? expiresAt + bookingRetryMs : null,
+				technician: assignedId ? { name: technicianName, phone: technicianPhone } : null,
+			};
 		}),
 	};
 }

@@ -13,7 +13,7 @@ import { WhyChooseUsSection } from "./sections/WhyChooseUsSection";
 export function LandingPage({
 	categories,
 }: {
-	categories: Promise<PublicServiceCategoriesResult>;
+	categories: PublicServiceCategoriesResult;
 }) {
 	return (
 		<PublicLayout>

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
+import { useLiveUpdates } from "#/features/live/LiveUpdates";
 import {
 	getOwnAvailabilitySchedule,
 	saveOwnAvailabilitySchedule,
@@ -35,6 +36,7 @@ const slotColors = {
 };
 
 const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+const availabilityTopics = ["availability", "profile"] as const;
 
 export function AvailabilityScheduleEditor({
 	initial,
@@ -47,6 +49,7 @@ export function AvailabilityScheduleEditor({
 		() => new Set(initial?.ok ? initial.hours : []),
 	);
 	const [busy, setBusy] = useState<"loading" | "saving" | null>(null);
+	const [revision, setRevision] = useState(0);
 	const [error, setError] = useState<string | null>(
 		initial?.ok
 			? null
@@ -64,6 +67,27 @@ export function AvailabilityScheduleEditor({
 	const dirty =
 		selected.size !== existing.size ||
 		[...selected].some((hour) => !existing.has(hour));
+	useLiveUpdates(availabilityTopics, () => setRevision((value) => value + 1));
+	const updateSchedule = useEffectEvent((result: Schedule) => {
+		const baseline = new Set(schedule?.hours);
+		setSelected((draft) => {
+			const next = new Set(result.hours);
+			for (const hour of draft) if (!baseline.has(hour)) next.add(hour);
+			for (const hour of baseline) if (!draft.has(hour) && !result.reservedHours.includes(hour)) next.delete(hour);
+			return next;
+		});
+		setSchedule(result);
+		setClock(result.clock);
+	});
+
+	useEffect(() => {
+		if (!revision || busy || !availabilityDateSchema.safeParse(date).success) return;
+		let current = true;
+		void getOwnAvailabilitySchedule({ data: { date } }).then((result) => {
+			if (current && result.ok) updateSchedule(result);
+		}).catch(() => {});
+		return () => { current = false; };
+	}, [busy, date, revision]);
 
 	function applySchedule(next: Schedule) {
 		setSchedule(next);

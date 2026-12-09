@@ -8,6 +8,7 @@ export const serverEnvSchema = z.object({
 			(value) => /^postgres(?:ql)?:\/\//i.test(value),
 			"DATABASE_URL must be a PostgreSQL connection URL",
 		),
+	REALTIME_DATABASE_URL: z.string().url().refine((value) => /^postgres(?:ql)?:\/\//i.test(value)).or(z.literal("")).optional(),
 	NODE_ENV: z
 		.enum(["development", "test", "production"])
 		.default("development"),

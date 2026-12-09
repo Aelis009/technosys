@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Button, FormField, Modal, TextInput } from "#/components/ui";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
+import { useLiveUpdates } from "#/features/live/LiveUpdates";
 import { defaultCustomerAddress, deleteCustomerAddress, getCustomerProfile, saveCustomerAddress } from "#/server/features/customer/address-functions";
 import { requestInvoiceEmail, verifyInvoiceEmail } from "#/server/features/customer/email-functions";
 import { removeCustomerPhoto, uploadCustomerPhoto } from "#/server/features/customer/photo-functions";
@@ -19,6 +20,7 @@ type Profile = Awaited<ReturnType<typeof getCustomerProfile>>;
 type Address = Profile["addresses"][number];
 const empty = { label: "", addressLine: "", area: "", city: "", state: "", pincode: "", latitude: "", longitude: "", isDefault: false };
 const panel = "min-w-0 rounded-2xl border border-slate-200 bg-white shadow-sm";
+const profileTopics = ["profile"] as const;
 
 export function CustomerAddresses({ initialName }: { initialName: string }) {
 	const get = useServerFn(getCustomerProfile);
@@ -34,7 +36,8 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 	const lookupPin = useCallback((pin: AddressPin) => reverseGeocode({ data: pin }), [reverseGeocode]);
 	const router = useRouter();
 	const [profile, setProfile] = useState<Profile | null>(null);
-	const [name, setName] = useState(initialName);
+	const [nameDraft, setNameDraft] = useState<string>();
+	const name = nameDraft ?? initialName;
 	const [form, setForm] = useState<typeof empty & { id?: string }>(empty);
 	const [addressOpen, setAddressOpen] = useState(false);
 	const [feedback, setFeedback] = useState<Record<string, { error?: string; notice?: string }>>({});
@@ -54,6 +57,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 		refreshQueue.current = next;
 		return next;
 	}, [get]);
+	useLiveUpdates(profileTopics, refresh);
 	useEffect(() => { refresh().catch(() => setFeedback((current) => ({ ...current, load: { error: "Unable to load your profile." } }))); }, [refresh]);
 	async function run(key: string, locks: string[], action: () => Promise<unknown>, success?: string, refreshProfile = true) {
 		if (locks.some((lock) => held.current.has(lock))) return;
@@ -150,8 +154,8 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 							<div className="mt-2 space-y-2">{message("photo-upload")}{message("photo-remove")}</div>
 						</div>
 					</div>
-					<form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); if (!name.trim()) { setFeedback((current) => ({ ...current, name: { error: "Enter your name." } })); return; } void run("name", ["name"], async () => { await saveName({ data: { name } }); await router.invalidate().catch(() => setFeedback((current) => ({ ...current, load: { error: "Name saved, but account details could not be refreshed. Reload the page." } }))); }, "Name saved."); }}>
-						<FormField id="customer-name" label="Full name" required><TextInput id="customer-name" autoComplete="name" maxLength={100} required value={name} onChange={(e) => setName(e.target.value)} placeholder="Enter your name" /></FormField>
+					<form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); if (!name.trim()) { setFeedback((current) => ({ ...current, name: { error: "Enter your name." } })); return; } void run("name", ["name"], async () => { await saveName({ data: { name } }); await router.invalidate().then(() => setNameDraft((draft) => draft === name ? undefined : draft)).catch(() => setFeedback((current) => ({ ...current, load: { error: "Name saved, but account details could not be refreshed. Reload the page." } }))); }, "Name saved."); }}>
+						<FormField id="customer-name" label="Full name" required><TextInput id="customer-name" autoComplete="name" maxLength={100} required value={name} onChange={(e) => setNameDraft(e.target.value)} placeholder="Enter your name" /></FormField>
 						<FormField id="customer-mobile" label="Mobile number"><div className="relative"><TextInput id="customer-mobile" value={profile.mobile ?? "Not provided"} readOnly className="pr-24" /><span className={`absolute inset-y-0 right-3 flex items-center gap-1 text-xs font-semibold ${profile.isMobileVerified && profile.mobile?.trim() ? "text-emerald-700" : "text-amber-700"}`}><Smartphone className="h-3.5 w-3.5" aria-hidden="true" />{profile.isMobileVerified && profile.mobile?.trim() ? "Verified" : "Unverified"}</span></div></FormField>
 						<Button type="submit" isLoading={pending.name}>Save name</Button>
 						{message("name")}

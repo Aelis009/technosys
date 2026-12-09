@@ -17,10 +17,12 @@ import { Route as AdminDashboardRouteImport } from './routes/admin.dashboard'
 import { Route as AdminProfileRouteImport } from './routes/admin.profile'
 import { Route as AdminSubscriptionsRouteImport } from './routes/admin.subscriptions'
 import { Route as AdminTechniciansRouteImport } from './routes/admin.technicians'
+import { Route as ApiEventsRouteImport } from './routes/api.events'
 import { Route as CustomerBookingsRouteImport } from './routes/customer.bookings'
 import { Route as CustomerLoginRouteImport } from './routes/customer.login'
 import { Route as CustomerProfileRouteImport } from './routes/customer.profile'
 import { Route as TechnicianAvailabilityRouteImport } from './routes/technician.availability'
+import { Route as TechnicianBookingsRouteImport } from './routes/technician.bookings'
 import { Route as TechnicianDashboardRouteImport } from './routes/technician.dashboard'
 import { Route as TechnicianLoginRouteImport } from './routes/technician.login'
 import { Route as TechnicianProfileRouteImport } from './routes/technician.profile'
@@ -81,6 +83,11 @@ const AdminTechniciansRoute = AdminTechniciansRouteImport.update({
   path: '/admin/technicians',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiEventsRoute = ApiEventsRouteImport.update({
+  id: '/api/events',
+  path: '/api/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CustomerBookingsRoute = CustomerBookingsRouteImport.update({
   id: '/customer/bookings',
   path: '/customer/bookings',
@@ -99,6 +106,11 @@ const CustomerProfileRoute = CustomerProfileRouteImport.update({
 const TechnicianAvailabilityRoute = TechnicianAvailabilityRouteImport.update({
   id: '/technician/availability',
   path: '/technician/availability',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TechnicianBookingsRoute = TechnicianBookingsRouteImport.update({
+  id: '/technician/bookings',
+  path: '/technician/bookings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TechnicianDashboardRoute = TechnicianDashboardRouteImport.update({
@@ -215,10 +227,12 @@ export interface FileRoutesByFullPath {
   '/admin/profile': typeof AdminProfileRoute
   '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/admin/technicians': typeof AdminTechniciansRoute
+  '/api/events': typeof ApiEventsRoute
   '/customer/bookings': typeof CustomerBookingsRoute
   '/customer/login': typeof CustomerLoginRoute
   '/customer/profile': typeof CustomerProfileRoute
   '/technician/availability': typeof TechnicianAvailabilityRoute
+  '/technician/bookings': typeof TechnicianBookingsRoute
   '/technician/dashboard': typeof TechnicianDashboardRoute
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
@@ -248,10 +262,12 @@ export interface FileRoutesByTo {
   '/admin/profile': typeof AdminProfileRoute
   '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/admin/technicians': typeof AdminTechniciansRoute
+  '/api/events': typeof ApiEventsRoute
   '/customer/bookings': typeof CustomerBookingsRoute
   '/customer/login': typeof CustomerLoginRoute
   '/customer/profile': typeof CustomerProfileRoute
   '/technician/availability': typeof TechnicianAvailabilityRoute
+  '/technician/bookings': typeof TechnicianBookingsRoute
   '/technician/dashboard': typeof TechnicianDashboardRoute
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
@@ -282,10 +298,12 @@ export interface FileRoutesById {
   '/admin/profile': typeof AdminProfileRoute
   '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/admin/technicians': typeof AdminTechniciansRoute
+  '/api/events': typeof ApiEventsRoute
   '/customer/bookings': typeof CustomerBookingsRoute
   '/customer/login': typeof CustomerLoginRoute
   '/customer/profile': typeof CustomerProfileRoute
   '/technician/availability': typeof TechnicianAvailabilityRoute
+  '/technician/bookings': typeof TechnicianBookingsRoute
   '/technician/dashboard': typeof TechnicianDashboardRoute
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
@@ -317,10 +335,12 @@ export interface FileRouteTypes {
     | '/admin/profile'
     | '/admin/subscriptions'
     | '/admin/technicians'
+    | '/api/events'
     | '/customer/bookings'
     | '/customer/login'
     | '/customer/profile'
     | '/technician/availability'
+    | '/technician/bookings'
     | '/technician/dashboard'
     | '/technician/login'
     | '/technician/profile'
@@ -350,10 +370,12 @@ export interface FileRouteTypes {
     | '/admin/profile'
     | '/admin/subscriptions'
     | '/admin/technicians'
+    | '/api/events'
     | '/customer/bookings'
     | '/customer/login'
     | '/customer/profile'
     | '/technician/availability'
+    | '/technician/bookings'
     | '/technician/dashboard'
     | '/technician/login'
     | '/technician/profile'
@@ -383,10 +405,12 @@ export interface FileRouteTypes {
     | '/admin/profile'
     | '/admin/subscriptions'
     | '/admin/technicians'
+    | '/api/events'
     | '/customer/bookings'
     | '/customer/login'
     | '/customer/profile'
     | '/technician/availability'
+    | '/technician/bookings'
     | '/technician/dashboard'
     | '/technician/login'
     | '/technician/profile'
@@ -417,10 +441,12 @@ export interface RootRouteChildren {
   AdminProfileRoute: typeof AdminProfileRoute
   AdminSubscriptionsRoute: typeof AdminSubscriptionsRoute
   AdminTechniciansRoute: typeof AdminTechniciansRoute
+  ApiEventsRoute: typeof ApiEventsRoute
   CustomerBookingsRoute: typeof CustomerBookingsRoute
   CustomerLoginRoute: typeof CustomerLoginRoute
   CustomerProfileRoute: typeof CustomerProfileRoute
   TechnicianAvailabilityRoute: typeof TechnicianAvailabilityRoute
+  TechnicianBookingsRoute: typeof TechnicianBookingsRoute
   TechnicianDashboardRoute: typeof TechnicianDashboardRoute
   TechnicianLoginRoute: typeof TechnicianLoginRoute
   TechnicianProfileRoute: typeof TechnicianProfileRoute
@@ -500,6 +526,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminTechniciansRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/events': {
+      id: '/api/events'
+      path: '/api/events'
+      fullPath: '/api/events'
+      preLoaderRoute: typeof ApiEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/customer/bookings': {
       id: '/customer/bookings'
       path: '/customer/bookings'
@@ -526,6 +559,13 @@ declare module '@tanstack/react-router' {
       path: '/technician/availability'
       fullPath: '/technician/availability'
       preLoaderRoute: typeof TechnicianAvailabilityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/technician/bookings': {
+      id: '/technician/bookings'
+      path: '/technician/bookings'
+      fullPath: '/technician/bookings'
+      preLoaderRoute: typeof TechnicianBookingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/technician/dashboard': {
@@ -673,10 +713,12 @@ const rootRouteChildren: RootRouteChildren = {
   AdminProfileRoute: AdminProfileRoute,
   AdminSubscriptionsRoute: AdminSubscriptionsRoute,
   AdminTechniciansRoute: AdminTechniciansRoute,
+  ApiEventsRoute: ApiEventsRoute,
   CustomerBookingsRoute: CustomerBookingsRoute,
   CustomerLoginRoute: CustomerLoginRoute,
   CustomerProfileRoute: CustomerProfileRoute,
   TechnicianAvailabilityRoute: TechnicianAvailabilityRoute,
+  TechnicianBookingsRoute: TechnicianBookingsRoute,
   TechnicianDashboardRoute: TechnicianDashboardRoute,
   TechnicianLoginRoute: TechnicianLoginRoute,
   TechnicianProfileRoute: TechnicianProfileRoute,

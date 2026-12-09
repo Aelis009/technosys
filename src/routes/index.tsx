@@ -29,14 +29,10 @@ export const Route = createFileRoute("/")({
 			},
 		],
 	}),
-	loader: () => ({
-		categories: getPublicServiceCategories().catch(() => ({
-			ok: false as const,
-		})),
-	}),
+	loader: () => getPublicServiceCategories().catch(() => ({ ok: false as const })),
 	component: Home,
 });
 
 function Home() {
-	return <LandingPage categories={Route.useLoaderData().categories} />;
+	return <LandingPage categories={Route.useLoaderData()} />;
 }

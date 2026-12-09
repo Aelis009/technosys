@@ -1,8 +1,9 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Modal } from "#/components/ui/Modal";
+import { useLiveUpdates } from "#/features/live/LiveUpdates";
 import { getAvailabilityClock } from "#/features/technician/availabilitySchedule";
 import { paiseToRupees } from "#/lib/rupees";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
@@ -18,6 +19,8 @@ type Options = Awaited<ReturnType<typeof getCustomerBookingOptions>>;
 type Coverage = Awaited<ReturnType<typeof getBookingCoverage>>;
 type Notify = (tone: "success" | "error", message: string) => void;
 const field = "mt-1.5 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900";
+const optionTopics = ["profile"] as const;
+const coverageTopics = ["catalog", "supply", "profile"] as const;
 
 function BookingAlert({ children }: { children: ReactNode }) {
 	return (
@@ -42,7 +45,8 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 	const [optionAttempt, setOptionAttempt] = useState(0);
 	const [coverage, setCoverage] = useState<Coverage>();
 	const [hours, setHours] = useState<number[]>();
-	const [checkError, setCheckError] = useState(false);
+	const [coverageError, setCoverageError] = useState(false);
+	const [slotsError, setSlotsError] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	const [date, setDate] = useState("");
 	const [hour, setHour] = useState("");
@@ -50,41 +54,69 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 	const [requestError, setRequestError] = useState("");
 	const today = getAvailabilityClock(new Date()).today;
 	const matchedService = coverage?.find((entry) => entry.id === service.id);
+	const hasCoverage = Boolean(matchedService);
+	const checkError = coverageError || slotsError;
 	const charge = matchedService?.charge ?? service.serviceChargePaise;
+	const selectedAddress = options?.addresses.find(({ id }) => id === addressId);
+	useLiveUpdates(optionTopics, () => setOptionAttempt((value) => value + 1));
+	useLiveUpdates(coverageTopics, () => setAttempt((value) => value + 1));
+	const reportCoverageError = useEffectEvent(() => { if (!coverage) setCoverageError(true); });
+	const reportSlotsError = useEffectEvent(() => { if (!hours) setSlotsError(true); });
 
 	useEffect(() => {
 		let current = true;
 		void getCustomerBookingOptions().then((data) => {
 			if (!current) return;
 			setOptions(data);
-			setAddress(data.addresses.find(({ id }) => id === initialAddress)?.id ?? data.addresses[0]?.id ?? "");
+			setOptionError(false);
+			setAddress((previous) => data.addresses.some(({ id }) => id === previous)
+				? previous : data.addresses.find(({ id }) => id === initialAddress)?.id ?? data.addresses[0]?.id ?? "");
 		}).catch(() => { if (current) setOptionError(true); });
 		return () => { current = false; };
 	}, [initialAddress, optionAttempt]);
 
 	useEffect(() => {
+		setCoverage(undefined);
+		setHours(undefined);
+		setHour("");
+		setCoverageError(false);
+		setSlotsError(false);
+	}, [addressId]);
+
+	useEffect(() => {
 		if (!addressId || !options?.ready) return;
 		let current = true;
 		void getBookingCoverage({ data: { addressId, categoryId } }).then((data) => {
-			if (current) setCoverage(data);
-		}).catch(() => { if (current) setCheckError(true); });
+			if (!current) return;
+			setCoverage(data);
+			setCoverageError(false);
+			if (!data.some(({ id }) => id === service.id)) {
+				setHours(undefined);
+				setHour("");
+				setSlotsError(false);
+			}
+		}).catch(() => { if (current) reportCoverageError(); });
 		return () => { current = false; };
-	}, [addressId, categoryId, options?.ready, attempt]);
+	}, [addressId, categoryId, service.id, options?.ready, selectedAddress?.pincode, attempt]);
 
 	useEffect(() => {
-		if (!matchedService || !date || date < today) return;
+		if (!hasCoverage || !date || date < today) return;
 		let current = true;
 		void getBookingAvailableHours({ data: { addressId, categoryId, subcategoryId: service.id, date } }).then((data) => {
-			if (current) setHours(data);
-		}).catch(() => { if (current) setCheckError(true); });
+			if (!current) return;
+			setHours(data);
+			setHour((previous) => data.includes(Number(previous)) ? previous : "");
+			setSlotsError(false);
+		}).catch(() => { if (current) reportSlotsError(); });
 		return () => { current = false; };
-	}, [addressId, categoryId, service.id, date, today, matchedService]);
+	}, [addressId, categoryId, service.id, date, today, hasCoverage, attempt]);
 
 	function resetChecks() {
 		setCoverage(undefined);
 		setHours(undefined);
 		setHour("");
-		setCheckError(false);
+		setCoverageError(false);
+		setSlotsError(false);
 	}
 
 	function recheck() {
@@ -168,7 +200,7 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 							<label className="text-sm font-semibold">
 								Select date (IST)
 								<input type="date" min={today} value={date} className={field} onChange={(event) => {
-									setDate(event.currentTarget.value); setHour(""); setHours(undefined); setCheckError(false); setRequestError("");
+									setDate(event.currentTarget.value); setHour(""); setHours(undefined); setSlotsError(false); setRequestError("");
 								}} />
 							</label>
 							<label className="text-sm font-semibold">

@@ -97,7 +97,6 @@ export function getTechnicianNavItems(user: LayoutUser): NavItem[] {
 			id: "bookings",
 			label: "Bookings",
 			to: "/technician/bookings",
-			comingSoon: true,
 		},
 		{
 			id: "subscription",

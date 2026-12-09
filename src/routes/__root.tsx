@@ -3,6 +3,7 @@ import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import type { ReactNode } from "react";
 
+import { LiveUpdates } from "#/features/live/LiveUpdates";
 import { type AuthState, getAuthState } from "#/server/auth/state";
 import appCss from "../styles.css?url";
 
@@ -43,7 +44,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 				<HeadContent />
 			</head>
 			<body className="min-h-dvh bg-slate-50 text-slate-900">
-				{children}
+				<LiveUpdates>{children}</LiveUpdates>
 				<TanStackDevtools
 					config={{
 						position: "bottom-right",

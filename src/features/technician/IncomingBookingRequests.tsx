@@ -3,12 +3,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
+import { useLiveUpdates } from "#/features/live/LiveUpdates";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
 import { getTechnicianBookingOffers, respondToBookingOffer } from "#/server/features/bookings/technician-offers";
 
 type Dashboard = Awaited<ReturnType<typeof getTechnicianBookingOffers>>;
 type Offer = Dashboard["incoming"][number];
 type Action = "accept" | "decline";
+const offerTopics = ["booking", "wallet", "catalog", "availability", "profile"] as const;
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 const messages = {
 	accepted: ["success", "Request accepted. Slot and coins reserved while the customer pays."],
@@ -53,20 +55,18 @@ export function IncomingBookingRequests({ initial }: { initial: Dashboard | null
 		setLoadError(false);
 	}, []);
 
+	useLiveUpdates(offerTopics, refresh);
+
+	const nextPaymentDeadline = data?.waiting.reduce(
+		(next, row) => Math.min(next, row.deadline), Infinity,
+	) ?? Infinity;
 	useEffect(() => {
-		let running = false;
-		function poll() {
-			if (running || document.visibilityState === "hidden") return;
-			running = true;
-			void refresh().catch(() => setLoadError(true)).finally(() => { running = false; });
-		}
-		const interval = window.setInterval(poll, 5000);
-		document.addEventListener("visibilitychange", poll);
-		return () => {
-			window.clearInterval(interval);
-			document.removeEventListener("visibilitychange", poll);
-		};
-	}, [refresh]);
+		if (!Number.isFinite(nextPaymentDeadline)) return;
+		const timer = window.setTimeout(() => {
+			void refresh().catch(() => setLoadError(true));
+		}, Math.max(0, nextPaymentDeadline - clock.offset - Date.now()) + 100);
+		return () => window.clearTimeout(timer);
+	}, [nextPaymentDeadline, clock.offset, refresh]);
 
 	const ticking = Boolean(data?.incoming.length || data?.waiting.length);
 	useEffect(() => {

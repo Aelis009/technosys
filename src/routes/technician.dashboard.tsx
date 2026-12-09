@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { IncomingBookingRequests } from "#/features/technician/IncomingBookingRequests";
@@ -39,6 +39,7 @@ function TechnicianIncomingRequests() {
 				profileImageUrl: entry.profile?.hasPhoto ? `/api/technician/profile-photo/${entry.profile.id}` : null,
 			}}
 			pageTitle="Incoming Requests"
+			pageActions={<Link to="/technician/bookings" search={{ view: "active" }} className="text-sm font-semibold text-brand-700 underline">View bookings</Link>}
 		>
 			<IncomingBookingRequests initial={data} />
 		</TechnicianLayout>

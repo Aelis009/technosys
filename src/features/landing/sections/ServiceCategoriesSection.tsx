@@ -1,14 +1,15 @@
-import { Await, Link, useNavigate, useRouteContext, useRouter, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouteContext, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, Wrench } from "lucide-react";
-import { Suspense, useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { EmptyState } from "#/components/ui/EmptyState";
 import { LoadingSpinner } from "#/components/ui/LoadingSpinner";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { BookServiceModal } from "#/features/customer/BookServiceModal";
+import { useLiveUpdates } from "#/features/live/LiveUpdates";
 import { paiseToRupees } from "#/lib/rupees";
-import { getPublicSubservices, type PublicServiceCategory, type PublicServiceCategoriesResult, type PublicSubservice } from "#/server/features/service-categories/public";
+import { getPublicServiceCategories, getPublicSubservices, type PublicServiceCategory, type PublicServiceCategoriesResult, type PublicSubservice } from "#/server/features/service-categories/public";
 
 const grid = "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 sm:gap-4";
 const tile = "flex h-full min-h-28 min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-center text-sm font-semibold text-slate-900 shadow-sm transition hover:border-brand-300 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600";
@@ -72,16 +73,19 @@ function ServiceDetails({ category, service }: { category: PublicServiceCategory
 	);
 }
 
+const catalogTopics = ["catalog"] as const;
+
 function CategoryServices({ category }: { category: PublicServiceCategory }) {
 	const { service: selectedId } = useSearch({ from: "/" });
 	const [result, setResult] = useState<Awaited<ReturnType<typeof getPublicSubservices>>>();
 	const [retry, setRetry] = useState(0);
+	useLiveUpdates(catalogTopics, () => setRetry((value) => value + 1));
 
 	useEffect(() => {
 		let current = true;
 		void getPublicSubservices({ data: category.id }).then((data) => {
-			if (current) setResult(data);
-		}).catch(() => { if (current) setResult({ ok: false }); });
+			if (current) setResult((previous) => data.ok || !previous ? data : previous);
+		}).catch(() => { if (current) setResult((previous) => previous ?? { ok: false }); });
 		return () => { current = false; };
 	}, [category.id, retry]);
 
@@ -116,38 +120,44 @@ function CategoryServices({ category }: { category: PublicServiceCategory }) {
 	);
 }
 
-export function ServiceCategoriesSection({ categories }: { categories: Promise<PublicServiceCategoriesResult> }) {
-	const router = useRouter();
+export function ServiceCategoriesSection({ categories }: { categories: PublicServiceCategoriesResult }) {
 	const { category: categoryId } = useSearch({ from: "/" });
-	const [retrying, startRetry] = useTransition();
+	const [updated, setUpdated] = useState<PublicServiceCategoriesResult>();
+	const [retrying, setRetrying] = useState(false);
+	const result = updated ?? categories;
+
+	async function refresh() {
+		const latest = await getPublicServiceCategories();
+		if (latest.ok) setUpdated(latest);
+	}
+
+	useLiveUpdates(catalogTopics, refresh);
+	const category = result.ok ? result.categories.find(({ id }) => id === categoryId) : undefined;
+
 	return (
 		<section id="services" aria-labelledby="popular-categories" className="scroll-mt-20 bg-slate-50 px-4 py-10 sm:px-6">
 			<div className="mx-auto max-w-7xl rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
 				<h2 id="popular-categories" className="mb-5 text-center text-xl font-bold text-slate-950">Popular Categories</h2>
-				<Suspense fallback={<LoadingSpinner centered label="Loading service categories…" />}>
-					<Await promise={categories}>
-						{(result) => {
-							if (!result.ok) return <EmptyState tone="error" title="Couldn’t load service categories" description="The catalog is temporarily unavailable." action={
-								<Button variant="outline" isLoading={retrying} onClick={() => startRetry(() => router.invalidate())}>Try again</Button>
-							} />;
-							const category = result.categories.find(({ id }) => id === categoryId);
-							if (category) return <CategoryServices key={category.id} category={category} />;
-							if (!result.categories.length) return <EmptyState title="No service categories yet" description="Check back when more services are listed." />;
-							return (
-								<ul className={grid}>
-									{result.categories.map((item) => (
-										<li key={item.id} className="min-w-0">
-											<Link className={tile} to="/" hash="services" search={{ category: item.id }}>
-												<ServiceImage item={item} />
-												<span className="break-words">{item.name}</span>
-											</Link>
-										</li>
-									))}
-								</ul>
-							);
-						}}
-					</Await>
-				</Suspense>
+				{!result.ok ? <EmptyState tone="error" title="Couldn’t load service categories" description="The catalog is temporarily unavailable." action={
+					<Button variant="outline" isLoading={retrying} onClick={async () => {
+						setRetrying(true);
+						try { await refresh(); } catch { /* Keep the error state until the catalog can load. */ }
+						finally { setRetrying(false); }
+					}}>Try again</Button>
+				} /> : category ? <CategoryServices key={category.id} category={category} /> : !result.categories.length ? (
+					<EmptyState title="No service categories yet" description="Check back when more services are listed." />
+				) : (
+					<ul className={grid}>
+						{result.categories.map((item) => (
+							<li key={item.id} className="min-w-0">
+								<Link className={tile} to="/" hash="services" search={{ category: item.id }}>
+									<ServiceImage item={item} />
+									<span className="break-words">{item.name}</span>
+								</Link>
+							</li>
+						))}
+					</ul>
+				)}
 			</div>
 		</section>
 	);

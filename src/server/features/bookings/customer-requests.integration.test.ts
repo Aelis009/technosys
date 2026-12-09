@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -13,6 +13,8 @@ import { actOnTechnicianBookingOffer, readTechnicianBookingOffers } from "./tech
 import { readAvailabilitySchedule, saveAvailabilitySchedule } from "../technician/availabilitySchedule.server.ts";
 import { beginBookingCheckout, reconcileBookingPayments, reconcileBookingRefund, verifyBookingPayment } from "./booking-payments.server.ts";
 import type { BookingGateway } from "./booking-razorpay.server.ts";
+import { markBookingChatRead, readBookingChat, writeBookingChat } from "./booking-chat.server.ts";
+import { readTechnicianBookings } from "./technician-bookings.server.ts";
 
 const pglite = process.env.TECHNOSYS_CUSTOMERS_TEST_PGLITE;
 test("booking coverage, offer fan-out, reservation expiry, checkout and refunds", { skip: pglite ? undefined : "PGlite not configured" }, async (t) => {
@@ -160,11 +162,49 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	paymentAmount = 12500;
 	paymentStatus = "authorized";
 	assert.equal(await verifyBookingPayment(db, gateway, paymentProof, paymentClock), "awaiting_capture");
-	assert.equal((await listCustomerBookingRequests(db, customer, paymentClock())).rows[0].status, "accepted");
+	const accepted = (await listCustomerBookingRequests(db, customer, paymentClock())).rows[0];
+	assert.equal(accepted.status, "accepted");
+	assert.equal(accepted.technician, null);
+	const customerChat = { role: "customer" as const, id: customer };
+	const technicianChat = { role: "technician" as const, id: tech };
+	const chatBooking = { requestId: replacement.id };
+	assert.deepEqual(await readBookingChat(db, customerChat, chatBooking), { ok: false });
+	assert.deepEqual(await readBookingChat(db, technicianChat, chatBooking), { ok: false });
+	assert.deepEqual(await readTechnicianBookings(db, tech, "active"), []);
 	paymentStatus = "captured";
 	assert.equal(await verifyBookingPayment(db, gateway, { ...paymentProof, checkout: signed }, paymentClock), "paid");
 	assert.equal(await verifyBookingPayment(db, gateway, paymentProof, paymentClock), "paid");
-	assert.equal((await listCustomerBookingRequests(db, customer, paymentClock())).rows[0].status, "confirmed");
+	const paid = (await listCustomerBookingRequests(db, customer, paymentClock())).rows[0];
+	assert.equal(paid.status, "confirmed");
+	assert.deepEqual(paid.technician, { name: "Technician", phone: "+919999900003" });
+	const appointments = await readTechnicianBookings(db, tech, "active");
+	assert.deepEqual(appointments.map(({ name, phone, address }) => [name, phone, address.addressLine]), [["Customer", "+919999900001", "House 1"]]);
+	assert.deepEqual(await readTechnicianBookings(db, otherService, "active"), []);
+	const chat = await readBookingChat(db, customerChat, chatBooking);
+	assert.ok(chat.ok && chat.writable);
+	assert.deepEqual(await readBookingChat(db, { role: "customer", id: otherCustomer }, chatBooking), { ok: false });
+	assert.deepEqual(await readBookingChat(db, { role: "technician", id: otherService }, chatBooking), { ok: false });
+	const text = { ...chatBooking, threadId: chat.threadId, clientMessageId: randomUUID(), body: "I will be home." };
+	assert.equal(await writeBookingChat(db, customerChat, text), "sent");
+	assert.equal(await writeBookingChat(db, customerChat, text), "sent");
+	assert.equal(await writeBookingChat(db, customerChat, { ...text, body: "Different content" }), "conflict");
+	const incoming = await readBookingChat(db, technicianChat, chatBooking);
+	assert.ok(incoming.ok);
+	assert.deepEqual(incoming.messages.map(({ body }) => body), ["I will be home."]);
+	assert.equal((await readTechnicianBookings(db, tech, "active"))[0].unreadMessages, 1);
+	assert.equal(await markBookingChatRead(db, technicianChat, {
+		...chatBooking, threadId: chat.threadId, through: incoming.messages[0].id,
+	}), true);
+	assert.equal((await readTechnicianBookings(db, tech, "active"))[0].unreadMessages, 0);
+	for (let i = 0; i < 25; i++) {
+		assert.equal(await writeBookingChat(db, technicianChat, { ...text, clientMessageId: randomUUID(), body: `Reply ${i}` }), "sent");
+	}
+	const latest = await readBookingChat(db, customerChat, chatBooking);
+	assert.ok(latest.ok && latest.nextBefore);
+	assert.equal(latest.messages.length, 25);
+	const earlier = await readBookingChat(db, customerChat, { ...chatBooking, before: latest.nextBefore });
+	assert.ok(earlier.ok);
+	assert.deepEqual(earlier.messages.map(({ body }) => body), ["I will be home."]);
 	assert.deepEqual((await sandbox.query("select balance from technician_wallets where technician_id=$1", [tech])).rows, [{ balance: "0.50" }]);
 	assert.equal((await readTechnicianBookingOffers(db, firstOwner, paymentClock())).reserved, "0.00");
 	assert.equal((await saveAvailabilitySchedule(db, firstOwner, { date: input.date, hours: [10, 15] }, () => new Date(paymentDeadline + bookingPaymentWindowMs))).ok, false);
@@ -217,4 +257,23 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 
 	await sandbox.query("update technician_service_categories set is_enabled=false, disabled_reason='Test' where technician_id=$1", [tech]);
 	assert.deepEqual(await bookingAvailableHours(db, customer, input, lateClock()), [12]);
+
+	// Lifecycle changes are fixtures here; the visit and cancellation actions are separate modules.
+	await sandbox.query("update customer_booking_requests set status='visit_only' where id=$1", [replacement.id]);
+	const closedChat = await readBookingChat(db, customerChat, chatBooking);
+	assert.ok(closedChat.ok && !closedChat.writable);
+	assert.equal(await writeBookingChat(db, customerChat, { ...text, clientMessageId: randomUUID() }), "closed");
+	assert.equal((await readTechnicianBookings(db, tech, "completed"))[0].status, "visit_only");
+	await sandbox.query("update customer_booking_requests set status='cancelled' where id=$1", [replacement.id]);
+	assert.deepEqual(await readTechnicianBookings(db, tech, "completed"), []);
+	assert.equal((await readTechnicianBookings(db, tech, "cancelled"))[0].status, "cancelled");
+	await sandbox.query("update booking_reservations set technician_id=$1 where request_id=$2", [otherService, replacement.id]);
+	assert.deepEqual(await readBookingChat(db, technicianChat, chatBooking), { ok: false });
+	const replacementChat = await readBookingChat(db, { role: "technician", id: otherService }, chatBooking);
+	assert.ok(replacementChat.ok && replacementChat.threadId !== chat.threadId);
+	assert.deepEqual(replacementChat.messages, []);
+	await sandbox.query("update booking_reservations set technician_id=$1 where request_id=$2", [tech, replacement.id]);
+	const returnedChat = await readBookingChat(db, technicianChat, chatBooking);
+	assert.ok(returnedChat.ok && returnedChat.threadId !== chat.threadId);
+	assert.deepEqual(returnedChat.messages, []);
 });

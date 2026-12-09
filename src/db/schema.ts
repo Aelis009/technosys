@@ -11,6 +11,7 @@ import {
 	pgEnum,
 	pgTable,
 	primaryKey,
+	serial,
 	smallint,
 	text,
 	timestamp,
@@ -569,7 +570,7 @@ export const customerBookingRequests = pgTable("customer_booking_requests", {
 	}>().notNull(),
 	slotDate: date("slot_date", { mode: "string" }).notNull(),
 	slotHour: smallint("slot_hour").notNull(),
-	status: text("status", { enum: ["searching", "expired", "accepted", "confirmed"] }).default("searching").notNull(),
+	status: text("status", { enum: ["searching", "expired", "accepted", "confirmed", "completed", "visit_only", "cancelled"] }).default("searching").notNull(),
 	expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
 	createdAt: createdAt(),
 }, (table) => [
@@ -577,7 +578,7 @@ export const customerBookingRequests = pgTable("customer_booking_requests", {
 	index("customer_booking_requests_retry_idx").on(table.customerId, table.subcategoryId, table.addressId, table.createdAt),
 	check("customer_booking_requests_slot_hour_check", sql`${table.slotHour} BETWEEN 8 AND 19`),
 	check("customer_booking_requests_charge_check", sql`${table.serviceChargePaise} >= 100 AND ${table.coinsRequired} >= 0`),
-	check("customer_booking_requests_status_check", sql`${table.status} IN ('searching', 'expired', 'accepted', 'confirmed')`),
+	check("customer_booking_requests_status_check", sql`${table.status} IN ('searching', 'expired', 'accepted', 'confirmed', 'completed', 'visit_only', 'cancelled')`),
 	check("customer_booking_requests_deadline_check", sql`${table.expiresAt} > ${table.createdAt}`),
 ]);
 
@@ -599,9 +600,11 @@ export const bookingReservations = pgTable("booking_reservations", {
 	expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
 	releasedAt: timestamp("released_at", { withTimezone: true, mode: "date" }),
 	confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: "date" }),
+	chatThreadId: uuid("chat_thread_id").defaultRandom().notNull(),
 	createdAt: createdAt(),
 }, (table) => [
 	uniqueIndex("booking_reservations_live_slot_idx").on(table.technicianId, table.slotDate, table.slotHour).where(sql`${table.releasedAt} is null`),
+	index("booking_reservations_technician_idx").on(table.technicianId, table.slotDate, table.slotHour),
 	check("booking_reservations_hour_check", sql`${table.slotHour} BETWEEN 8 AND 19`),
 	check("booking_reservations_coins_check", sql`${table.coins} >= 0`),
 	check("booking_reservations_deadline_check", sql`${table.expiresAt} > ${table.createdAt}`),
@@ -627,6 +630,32 @@ export const bookingPayments = pgTable("booking_payments", {
 	) and (${table.providerPaymentId} is null) = (${table.capturedAt} is null)
 	and (${table.providerRefundId} is null or ${table.status} in ('refund_pending', 'refund_review', 'refunded'))
 	and (${table.status} <> 'refunded' or ${table.providerRefundId} is not null)`),
+]);
+
+export const bookingChatMessages = pgTable("booking_chat_messages", {
+	id: serial("id").primaryKey(),
+	requestId: uuid("request_id").notNull().references(() => bookingReservations.requestId, { onDelete: "restrict" }),
+	threadId: uuid("thread_id").notNull(),
+	sender: text("sender", { enum: ["customer", "technician"] }).notNull(),
+	clientMessageId: uuid("client_message_id").notNull(),
+	body: text("body").notNull(),
+	createdAt: createdAt(),
+}, (table) => [
+	index("booking_chat_messages_thread_idx").on(table.requestId, table.threadId, table.id),
+	uniqueIndex("booking_chat_messages_client_idx").on(table.requestId, table.threadId, table.sender, table.clientMessageId),
+	check("booking_chat_messages_sender_check", sql`${table.sender} in ('customer', 'technician')`),
+	check("booking_chat_messages_body_check", sql`char_length(btrim(${table.body})) between 1 and 2000`),
+]);
+
+export const bookingChatReadPositions = pgTable("booking_chat_read_positions", {
+	requestId: uuid("request_id").notNull().references(() => bookingReservations.requestId, { onDelete: "restrict" }),
+	threadId: uuid("thread_id").notNull(),
+	participant: text("participant", { enum: ["customer", "technician"] }).notNull(),
+	lastReadId: integer("last_read_id").notNull(),
+}, (table) => [
+	primaryKey({ name: "booking_chat_read_positions_pk", columns: [table.requestId, table.threadId, table.participant] }),
+	check("booking_chat_read_positions_participant_check", sql`${table.participant} in ('customer', 'technician')`),
+	check("booking_chat_read_positions_cursor_check", sql`${table.lastReadId} > 0`),
 ]);
 
 export const technicianControlEvents = pgTable("technician_control_events", {
