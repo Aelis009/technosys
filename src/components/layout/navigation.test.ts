@@ -41,6 +41,9 @@ test("availability appears only in the approved active technician menu", () => {
 		items.find((item) => item.id === "subscription")?.comingSoon,
 		undefined,
 	);
+	const feedback = items.find((item) => item.id === "feedback");
+	assert.equal(feedback?.to, "/technician/feedback");
+	assert.ok(feedback && !feedback.comingSoon);
 	assert.deepEqual(
 		getTechnicianNavItems({
 			...technician,

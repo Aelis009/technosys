@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { createServer } from "vite";
 
-test("signed-out users cannot open Customers, Availability or Subscriptions by URL", async (t) => {
+test("signed-out users cannot open private staff pages by URL", async (t) => {
 	const env = {
 		DATABASE_URL: "postgres://unused:unused@127.0.0.1:1/unused",
 		JWT_SECRET: "test-session-secret-for-route-guards",
@@ -30,6 +30,7 @@ test("signed-out users cannot open Customers, Availability or Subscriptions by U
 	for (const path of [
 		"/admin/customers",
 		"/technician/availability",
+		"/technician/feedback",
 		"/admin/subscriptions",
 		"/technician/subscription",
 	]) {

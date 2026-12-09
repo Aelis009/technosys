@@ -432,6 +432,11 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await first.page.getByText(/Customer: Private Customer/).waitFor();
 	await first.page.getByText(/Privacy Test Street/).waitFor();
 	await first.page.getByRole("link", { name: "Call", exact: true }).waitFor();
+	await first.page.getByText("2.5 coins used", { exact: true }).waitFor();
+	await first.page.setViewportSize({ width: 390, height: 844 });
+	await first.page.getByRole("button", { name: "I Have Arrived", exact: true }).waitFor();
+	assert.ok(await first.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+	await first.page.setViewportSize({ width: 1280, height: 720 });
 	await second.page.goto(`${origin}/technician/bookings`);
 	await second.page.getByText("No active bookings yet.", { exact: true }).waitFor();
 	assert.equal(await second.page.getByText(/Privacy Test Street/).count(), 0);
@@ -468,7 +473,7 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	assert.equal(orderPosts, 1);
 
 	async function verifyEmailedCode(stage: "arrival" | "completion", index: number) {
-		await first.page.getByRole("button", { name: `Verify ${stage}`, exact: true }).click();
+		await first.page.getByRole("button", { name: stage === "arrival" ? "I Have Arrived" : "Verify completion", exact: true }).click();
 		const modal = first.page.getByRole("dialog", { name: `Verify ${stage}` });
 		const startedSend = performance.now();
 		await modal.getByRole("button", { name: "Send code by email" }).click();
@@ -492,22 +497,33 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await verifyEmailedCode("completion", 1);
 	await first.page.getByRole("link", { name: "Completed Bookings" }).click();
 	await first.page.getByText("Completed", { exact: true }).waitFor();
-	await first.page.getByRole("button", { name: /^Chat/ }).click();
-	await technicianChat.getByText("This conversation is read-only.", { exact: true }).waitFor();
-	assert.equal(await technicianChat.getByRole("button", { name: "Send message" }).count(), 0);
+	assert.equal(await first.page.getByRole("button", { name: /^Chat/ }).count(), 0);
+	assert.equal(await first.page.getByRole("link", { name: "Call", exact: true }).count(), 0);
 	await customer.page.getByRole("button", { name: "History (1)" }).click();
 	await customer.page.getByText("Completed.", { exact: true }).waitFor();
+	assert.equal(await customer.page.getByRole("button", { name: /^Chat/ }).count(), 0);
+	assert.equal(await customer.page.getByRole("link", { name: "Call", exact: true }).count(), 0);
+	const feedback = await first.context.newPage();
+	await feedback.goto(`${origin}/technician/feedback`);
+	await feedback.getByText(/No feedback yet/).waitFor();
 	await customer.page.getByRole("button", { name: "Rate booking" }).click();
 	const review = customer.page.getByRole("dialog", { name: "Rate this booking" });
-	await review.getByLabel("Rating").selectOption("5");
+	await review.getByRole("radio", { name: "5 stars", exact: true }).check();
 	await review.getByLabel("Comment (optional)").fill("Efficient service.");
 	const startedReview = performance.now();
 	await review.getByRole("button", { name: "Submit review" }).click();
-	await customer.page.getByText("Your rating: 5/5").waitFor();
+	await customer.page.getByRole("img", { name: "Your rating: 5 out of 5 stars" }).waitFor();
 	recordTiming("Submit review → rating shown in history", startedReview);
+	await feedback.getByRole("list", { name: "Customer feedback" }).getByText("Efficient service.", { exact: true }).waitFor();
+	await feedback.getByText(/Customer: Private Customer/).waitFor();
+	await feedback.getByText(/Service: Fan Repair Test/).waitFor();
+	await feedback.getByText("5.0", { exact: true }).waitFor();
+	await second.page.goto(`${origin}/technician/feedback`);
+	await second.page.getByText(/No feedback yet/).waitFor();
+	await feedback.close();
 	await customer.page.goto(`${origin}/?category=${category.id}&service=${fan.id}#services`);
 	await customer.page.getByText("Efficient service.", { exact: true }).waitFor();
-	t.diagnostic("Confirmed payment survived rescheduling, arrival and completion used separate customer emails, chat closed, and a verified review appeared on the service page.");
+	t.diagnostic("Call and Chat disappeared after completion. A star rating appeared both publicly and in the assigned technician’s private Feedback page.");
 
 	const buyer = await seedTechnician("Coin Buyer", { offer: false });
 	await pool.query("update technician_wallets set balance=0 where technician_id=$1", [buyer.technicianId]);
@@ -567,7 +583,7 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 		await measurePage("Customer home/catalog", customer.page, "/", () => customer.page.getByRole("link", { name: "Electrical Test" }).waitFor());
 		await measurePage("Customer service/details and review", customer.page, `/?category=${category.id}&service=${fan.id}#services`,
 			() => customer.page.getByText("Efficient service.", { exact: true }).waitFor());
-		await measurePage("Customer My Bookings/history", customer.page, "/customer/bookings", () => customer.page.getByText("Your rating: 5/5").waitFor());
+		await measurePage("Customer My Bookings/history", customer.page, "/customer/bookings", () => customer.page.getByRole("img", { name: "Your rating: 5 out of 5 stars" }).waitFor());
 		await measurePage("Technician Incoming Requests", first.page, "/technician/dashboard", () => first.page.getByText("No incoming requests", { exact: true }).waitFor());
 		await measurePage("Technician Active Bookings", first.page, "/technician/bookings", () => first.page.getByText("No active bookings yet.", { exact: true }).waitFor());
 		await measurePage("Technician Completed Bookings", first.page, "/technician/bookings?view=completed", () => first.page.getByText(/Customer: Private Customer/).waitFor());

@@ -107,7 +107,6 @@ export function getTechnicianNavItems(user: LayoutUser): NavItem[] {
 			id: "feedback",
 			label: "Feedback",
 			to: "/technician/feedback",
-			comingSoon: true,
 		},
 		{
 			id: "analytics",

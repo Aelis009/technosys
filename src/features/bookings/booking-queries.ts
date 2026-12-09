@@ -3,7 +3,7 @@ import {
 	getBookingAvailableHours, getBookingCoverage, getCustomerBookingOptions, getCustomerBookingRequests,
 } from "#/server/features/bookings/customer-requests";
 import { getTechnicianBookingOffers } from "#/server/features/bookings/technician-offers";
-import { getTechnicianBookings } from "#/server/features/bookings/technician-bookings";
+import { getTechnicianBookings, getTechnicianFeedback } from "#/server/features/bookings/technician-bookings";
 import { getBookingRescheduleHours, getPublicBookingReviews } from "#/server/features/bookings/booking-visit";
 
 export function customerBookingsQuery(scope: string) {
@@ -38,6 +38,11 @@ export function technicianOffersQuery(scope: string) {
 export function technicianBookingsQuery(scope: string, view: "active" | "completed" | "cancelled") {
 	return liveQuery(scope, ["technician-bookings", view], ["booking", "chat", "profile"],
 		({ signal }) => getTechnicianBookings({ data: view, signal }));
+}
+
+export function technicianFeedbackQuery(scope: string, page: number) {
+	return liveQuery(scope, ["technician-feedback", page], ["booking"],
+		({ signal }) => getTechnicianFeedback({ data: { page }, signal }));
 }
 
 export function rescheduleHoursQuery(scope: string, data: { requestId: string; date: string }) {

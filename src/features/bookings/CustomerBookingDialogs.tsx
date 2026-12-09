@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Button } from "#/components/ui/Button";
+import { RatingStarInput } from "#/features/bookings/RatingStars";
 import { Modal } from "#/components/ui/Modal";
 import { publicBookingReviewsQuery, rescheduleHoursQuery } from "#/features/bookings/booking-queries";
 import { useAccountScope } from "#/features/live/live-query";
@@ -82,7 +83,7 @@ export function RescheduleBookingDialog({ requestId, originalDate, originalHour,
 }
 
 export function BookingReviewDialog({ requestId, serviceId, close, refresh, notify }: DialogProps & { serviceId: string }) {
-	const [rating, setRating] = useState("");
+	const [rating, setRating] = useState(0);
 	const [comment, setComment] = useState("");
 	const [saving, setSaving] = useState(false);
 	const client = useQueryClient();
@@ -91,7 +92,7 @@ export function BookingReviewDialog({ requestId, serviceId, close, refresh, noti
 		if (!rating || saving) return;
 		setSaving(true);
 		try {
-			const result = await reviewBooking({ data: { requestId, rating: Number(rating), comment } });
+			const result = await reviewBooking({ data: { requestId, rating, comment } });
 			if (result === "unavailable") {
 				notify("error", "This booking isn’t eligible for a review.");
 				return;
@@ -108,12 +109,7 @@ export function BookingReviewDialog({ requestId, serviceId, close, refresh, noti
 	}
 	return <Modal open onClose={close} disableClose={saving} title="Rate this booking" description="Your rating and optional comment appear on the service page without your name.">
 		<form className="space-y-4" onSubmit={submit}>
-			<label className="block text-sm font-semibold">Rating
-				<select className={fieldClass} value={rating} disabled={saving} required onChange={(event) => setRating(event.currentTarget.value)}>
-					<option value="">Choose a rating</option>
-					{[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value} {value === 1 ? "star" : "stars"}</option>)}
-				</select>
-			</label>
+			<RatingStarInput rating={rating} onChange={setRating} disabled={saving} />
 			<label className="block text-sm font-semibold">Comment (optional)
 				<textarea className={fieldClass} rows={3} maxLength={1000} value={comment} disabled={saving} onChange={(event) => setComment(event.currentTarget.value)} />
 			</label>

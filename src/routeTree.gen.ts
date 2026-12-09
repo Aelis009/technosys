@@ -24,6 +24,7 @@ import { Route as CustomerProfileRouteImport } from './routes/customer.profile'
 import { Route as TechnicianAvailabilityRouteImport } from './routes/technician.availability'
 import { Route as TechnicianBookingsRouteImport } from './routes/technician.bookings'
 import { Route as TechnicianDashboardRouteImport } from './routes/technician.dashboard'
+import { Route as TechnicianFeedbackRouteImport } from './routes/technician.feedback'
 import { Route as TechnicianLoginRouteImport } from './routes/technician.login'
 import { Route as TechnicianProfileRouteImport } from './routes/technician.profile'
 import { Route as TechnicianRegisterRouteImport } from './routes/technician.register'
@@ -116,6 +117,11 @@ const TechnicianBookingsRoute = TechnicianBookingsRouteImport.update({
 const TechnicianDashboardRoute = TechnicianDashboardRouteImport.update({
   id: '/technician/dashboard',
   path: '/technician/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TechnicianFeedbackRoute = TechnicianFeedbackRouteImport.update({
+  id: '/technician/feedback',
+  path: '/technician/feedback',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TechnicianLoginRoute = TechnicianLoginRouteImport.update({
@@ -234,6 +240,7 @@ export interface FileRoutesByFullPath {
   '/technician/availability': typeof TechnicianAvailabilityRoute
   '/technician/bookings': typeof TechnicianBookingsRoute
   '/technician/dashboard': typeof TechnicianDashboardRoute
+  '/technician/feedback': typeof TechnicianFeedbackRoute
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
   '/technician/register': typeof TechnicianRegisterRoute
@@ -269,6 +276,7 @@ export interface FileRoutesByTo {
   '/technician/availability': typeof TechnicianAvailabilityRoute
   '/technician/bookings': typeof TechnicianBookingsRoute
   '/technician/dashboard': typeof TechnicianDashboardRoute
+  '/technician/feedback': typeof TechnicianFeedbackRoute
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
   '/technician/register': typeof TechnicianRegisterRoute
@@ -305,6 +313,7 @@ export interface FileRoutesById {
   '/technician/availability': typeof TechnicianAvailabilityRoute
   '/technician/bookings': typeof TechnicianBookingsRoute
   '/technician/dashboard': typeof TechnicianDashboardRoute
+  '/technician/feedback': typeof TechnicianFeedbackRoute
   '/technician/login': typeof TechnicianLoginRoute
   '/technician/profile': typeof TechnicianProfileRoute
   '/technician/register': typeof TechnicianRegisterRoute
@@ -342,6 +351,7 @@ export interface FileRouteTypes {
     | '/technician/availability'
     | '/technician/bookings'
     | '/technician/dashboard'
+    | '/technician/feedback'
     | '/technician/login'
     | '/technician/profile'
     | '/technician/register'
@@ -377,6 +387,7 @@ export interface FileRouteTypes {
     | '/technician/availability'
     | '/technician/bookings'
     | '/technician/dashboard'
+    | '/technician/feedback'
     | '/technician/login'
     | '/technician/profile'
     | '/technician/register'
@@ -412,6 +423,7 @@ export interface FileRouteTypes {
     | '/technician/availability'
     | '/technician/bookings'
     | '/technician/dashboard'
+    | '/technician/feedback'
     | '/technician/login'
     | '/technician/profile'
     | '/technician/register'
@@ -448,6 +460,7 @@ export interface RootRouteChildren {
   TechnicianAvailabilityRoute: typeof TechnicianAvailabilityRoute
   TechnicianBookingsRoute: typeof TechnicianBookingsRoute
   TechnicianDashboardRoute: typeof TechnicianDashboardRoute
+  TechnicianFeedbackRoute: typeof TechnicianFeedbackRoute
   TechnicianLoginRoute: typeof TechnicianLoginRoute
   TechnicianProfileRoute: typeof TechnicianProfileRoute
   TechnicianRegisterRoute: typeof TechnicianRegisterRoute
@@ -573,6 +586,13 @@ declare module '@tanstack/react-router' {
       path: '/technician/dashboard'
       fullPath: '/technician/dashboard'
       preLoaderRoute: typeof TechnicianDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/technician/feedback': {
+      id: '/technician/feedback'
+      path: '/technician/feedback'
+      fullPath: '/technician/feedback'
+      preLoaderRoute: typeof TechnicianFeedbackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/technician/login': {
@@ -720,6 +740,7 @@ const rootRouteChildren: RootRouteChildren = {
   TechnicianAvailabilityRoute: TechnicianAvailabilityRoute,
   TechnicianBookingsRoute: TechnicianBookingsRoute,
   TechnicianDashboardRoute: TechnicianDashboardRoute,
+  TechnicianFeedbackRoute: TechnicianFeedbackRoute,
   TechnicianLoginRoute: TechnicianLoginRoute,
   TechnicianProfileRoute: TechnicianProfileRoute,
   TechnicianRegisterRoute: TechnicianRegisterRoute,

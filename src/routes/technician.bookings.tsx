@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { CalendarDays, ClipboardList, Clock3, Coins, MapPin, Phone, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { PublicLayout } from "#/components/layout/PublicLayout";
@@ -43,6 +44,7 @@ type BookingView = z.infer<typeof technicianBookingView>;
 type Rows = Awaited<ReturnType<typeof getTechnicianBookings>>;
 const tabs = { active: "Active Bookings", completed: "Completed Bookings", cancelled: "Cancelled" } as const;
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
+const coinFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
 function TechnicianBookingsPage() {
 	const { entry } = Route.useRouteContext();
@@ -103,38 +105,58 @@ function BookingList({ initial, view }: { initial: Rows | null; view: BookingVie
 				</div>
 			)}
 			{rows && rows.length > 0 && (
-				<ul className="grid gap-3 lg:grid-cols-2">
+				<ul className={`grid gap-4 ${view === "active" ? "" : "xl:grid-cols-2"}`}>
 					{rows.map((row) => {
 						const name = row.name?.trim() || "Customer";
 						const fullAddress = formatBookingAddress(row.address);
+						const active = row.status === "confirmed" && row.paymentStatus === "paid";
 						const status = { confirmed: "Confirmed", completed: "Completed", visit_only: "Visit only", cancelled: "Cancelled" } as const;
+						const statusLabel = row.status === "confirmed" && row.arrivedAt ? "In progress" : status[row.status as keyof typeof status] ?? "Booking";
 						return (
-							<li key={row.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-								<div className="flex flex-wrap items-start justify-between gap-2">
-									<div>
+							<li key={row.id} className="grid min-w-0 gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:flex lg:items-start">
+								<div className="flex min-w-0 flex-1 gap-3 sm:gap-4">
+									{row.imageUrl && /^https:\/\//i.test(row.imageUrl) ? (
+										<img src={row.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-14 shrink-0 rounded-xl object-cover sm:size-20" />
+									) : (
+										<div className="grid size-14 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 sm:size-20">
+											<ClipboardList aria-hidden="true" className="size-6" />
+										</div>
+									)}
+									<div className="min-w-0 flex-1">
 										<p className="text-xs font-semibold text-brand-700">{row.category}</p>
-										<h2 className="break-words font-bold text-slate-950">{row.service}</h2>
+										<div className="mt-0.5 flex flex-wrap items-center gap-2">
+											<h2 className="break-words text-base font-bold text-slate-950 sm:text-lg">{row.service}</h2>
+											<span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+												active && !row.arrivedAt ? "bg-amber-100 text-amber-900" :
+													active || row.status === "completed" || row.status === "visit_only" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"
+											}`}>{statusLabel}</span>
+										</div>
+										<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+											<span className="inline-flex items-center gap-1.5"><CalendarDays aria-hidden="true" className="size-4" />{dateFormat.format(new Date(`${row.date}T00:00:00Z`))}</span>
+											<span className="inline-flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-4" />{bookingSlotLabel(row.hour)} IST</span>
+										</div>
+										<div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+											{row.paymentStatus === "paid" && <span className="inline-flex items-center gap-1.5 font-semibold text-amber-800">
+												<Coins aria-hidden="true" className="size-4" />{coinFormat.format(Number(row.coins))} coins used
+											</span>}
+											<span className="text-slate-600">Service Charge: ₹{paiseToRupees(row.charge)}</span>
+										</div>
+										<dl className="mt-3 space-y-1.5 rounded-xl border border-sky-100 bg-sky-50/60 p-3 text-sm text-slate-700">
+											<div className="flex items-start gap-2"><UserRound aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-600" /><div><dt className="inline font-semibold">Customer: </dt><dd className="inline break-words">{name}</dd></div></div>
+											<div className="flex items-start gap-2"><MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-slate-500" /><div><dt className="inline font-semibold">Service address: </dt><dd className="inline break-words">{fullAddress}</dd></div></div>
+											{row.phone && <div className="flex items-start gap-2"><Phone aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-slate-500" /><div><dt className="inline font-semibold">Phone: </dt><dd className="inline break-words">{row.phone}</dd></div></div>}
+										</dl>
 									</div>
-									<span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-										{row.status === "confirmed" && row.arrivedAt ? "In progress" : row.status in status ? status[row.status as keyof typeof status] : row.status}
-									</span>
 								</div>
-								<p className="mt-2 text-sm text-slate-600">{dateFormat.format(new Date(`${row.date}T00:00:00Z`))} · {bookingSlotLabel(row.hour)} IST</p>
-								<p className="mt-1 text-sm text-slate-600">Service Charge: ₹{paiseToRupees(row.charge)}</p>
-								<dl className="my-3 space-y-1 border-t border-slate-100 pt-3 text-sm text-slate-700">
-									<div><dt className="inline font-semibold">Customer: </dt><dd className="inline break-words">{name}</dd></div>
-									{row.phone && <div><dt className="inline font-semibold">Phone: </dt><dd className="inline">{row.phone}</dd></div>}
-									<div><dt className="inline font-semibold">Service address: </dt><dd className="inline break-words">{fullAddress}</dd></div>
-								</dl>
-								<BookingContactActions requestId={row.id} name={name} phone={row.phone} unread={row.unreadMessages}
-									notify={notify} onRead={() => void refetch()} />
-								{row.status === "confirmed" && row.paymentStatus === "paid" && (
-									<Button className="mt-3" size="sm" onClick={() => setAction({
+								{active && <div className="grid gap-2 sm:ml-[6rem] lg:ml-0 lg:w-44 lg:shrink-0">
+									<Button fullWidth onClick={() => setAction({
 										id: row.id, date: row.date, hour: row.hour, stage: row.arrivedAt ? "completion" : "arrival",
 									})}>
-										{row.arrivedAt ? "Verify completion" : "Verify arrival"}
+										{row.arrivedAt ? "Verify completion" : "I Have Arrived"}
 									</Button>
-								)}
+									<BookingContactActions requestId={row.id} name={name} phone={row.phone} unread={row.unreadMessages}
+										stacked notify={notify} onRead={() => void refetch()} />
+								</div>}
 							</li>
 						);
 					})}

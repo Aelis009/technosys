@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Check, ClipboardList } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Star, Wrench } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Toast } from "#/components/ui/Toast";
@@ -8,6 +8,7 @@ import { useToast } from "#/components/ui/useToast";
 import { BookingContactActions } from "#/features/bookings/BookingContactActions";
 import { formatBookingAddress } from "#/features/bookings/booking-address";
 import { BookingReviewDialog, RescheduleBookingDialog } from "#/features/bookings/CustomerBookingDialogs";
+import { RatingStars } from "#/features/bookings/RatingStars";
 import { customerBookingsQuery } from "#/features/bookings/booking-queries";
 import { useAccountScope } from "#/features/live/live-query";
 import { BookingPaymentButton, CheckBookingPayment } from "#/features/customer/BookingPaymentButton";
@@ -37,6 +38,30 @@ function remaining(deadline: number, now: number) {
 	return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+function BookingProgress({ progress, visitOnly, isClosedEarly }: {
+	progress: number; visitOnly: boolean; isClosedEarly: boolean;
+}) {
+	const steps = [
+		{ label: "Placed", icon: Clock3 }, { label: "Confirmed", icon: CheckCircle2 },
+		{ label: visitOnly ? "Arrived" : "Working", icon: Wrench },
+		{ label: visitOnly ? "Visit only" : "Completed", icon: ClipboardCheck },
+	];
+	return (
+		<ol aria-label="Booking progress" className="isolate grid grid-cols-4 text-center lg:min-w-72">
+			{steps.map(({ label, icon: Icon }, index) => (
+				<li key={label} aria-current={index === progress && !isClosedEarly ? "step" : undefined}
+					className={`relative flex flex-col items-center gap-1.5 text-xs font-medium ${index <= progress ? "text-emerald-800" : "text-slate-600"}`}>
+					{index > 0 && <span aria-hidden="true" className={`absolute right-1/2 top-4 -z-10 h-0.5 w-full ${index <= progress ? "bg-emerald-500" : "bg-slate-200"}`} />}
+					<span className={`grid size-8 place-items-center rounded-full ring-4 ring-white ${index <= progress ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-500"}`}>
+						<Icon aria-hidden="true" className="size-4" />
+					</span>
+					{label}
+				</li>
+			))}
+		</ol>
+	);
+}
+
 function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 	row: RequestRow; now: number; checkoutEnabled: boolean; refresh: () => Promise<void>;
 	notify: ReturnType<typeof useToast>["notify"];
@@ -63,17 +88,20 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 			<div className="grid gap-4 lg:grid-cols-[1fr_auto]">
 				<div className="flex min-w-0 items-start gap-3">
 					{row.imageUrl && /^https:\/\//i.test(row.imageUrl) ? (
-						<img src={row.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-14 shrink-0 rounded-lg object-cover sm:size-16" />
+						<img src={row.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-14 shrink-0 rounded-xl object-cover sm:size-20" />
 					) : (
-						<div aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700 sm:size-16">
+						<div aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 sm:size-20">
 							<ClipboardList className="size-6" />
 						</div>
 					)}
 					<div className="min-w-0">
 						<h2 className="break-words font-bold text-slate-950">{row.serviceName}</h2>
 						<p className="mt-0.5 text-sm font-semibold text-brand-700">₹{paiseToRupees(row.charge)}</p>
-						<p className="mt-2 text-sm text-slate-600">{dateFormat.format(new Date(`${row.date}T00:00:00Z`))} · {bookingSlotLabel(row.hour)} IST</p>
-						<p className="mt-1 break-words text-sm text-slate-600"><strong>Service address:</strong> {formatBookingAddress(row.address)}</p>
+						<dl className="mt-3 space-y-1 text-sm text-slate-700">
+							<div><dt className="inline font-semibold">Date: </dt><dd className="inline">{dateFormat.format(new Date(`${row.date}T00:00:00Z`))}</dd></div>
+							<div><dt className="inline font-semibold">Time: </dt><dd className="inline">{bookingSlotLabel(row.hour)} IST</dd></div>
+							<div><dt className="inline font-semibold">Service address: </dt><dd className="inline break-words">{formatBookingAddress(row.address)}</dd></div>
+						</dl>
 						{row.technician ? (
 							<div className="mt-2 text-sm text-slate-700">
 								<p><strong>Technician:</strong> {technicianName}</p>
@@ -84,19 +112,7 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 						)}
 					</div>
 				</div>
-				<ol aria-label="Booking progress" className="grid grid-cols-4 gap-2 text-center lg:min-w-68">
-					{["Requested", "Confirmed", "In progress", visitOnly ? "Visit only" : "Completed"].map((step, index) => {
-						const reached = index <= progress && !(visitOnly && index === 2);
-						return (
-						<li key={step} className="flex flex-col items-center gap-1 text-xs text-slate-600" aria-current={index === progress && !ended && !cancelled && !paymentExpired ? "step" : undefined}>
-							<span className={`grid size-7 place-items-center rounded-full ${reached ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-								{reached ? <Check aria-hidden="true" className="size-4" /> : index + 1}
-							</span>
-							{step}
-						</li>
-						);
-					})}
-				</ol>
+				<BookingProgress progress={progress} visitOnly={visitOnly} isClosedEarly={ended || cancelled || paymentExpired} />
 			</div>
 			<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
 				<p role="status" className="text-sm font-semibold text-slate-800">
@@ -121,7 +137,7 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 						</Link>
 					)
 				)}
-				{row.technician && (
+				{confirmed && row.paymentStatus === "paid" && row.technician && (
 					<BookingContactActions requestId={row.id} name={technicianName} phone={row.technician.phone}
 						unread={row.unreadMessages} notify={notify} onRead={() => void refresh().catch(() => {})} />
 				)}
@@ -129,8 +145,10 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 					<Button size="sm" variant="outline" onClick={() => setDialog({ kind: "reschedule", date: row.date, hour: row.hour })}>Reschedule</Button>
 				)}
 				{(completed || visitOnly) && row.paymentStatus === "paid" && (
-					row.reviewRating ? <p className="text-sm text-slate-600">Your rating: {row.reviewRating}/5</p> :
-						<Button size="sm" variant="outline" onClick={() => setDialog({ kind: "review" })}>Rate booking</Button>
+					row.reviewRating ? <span className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+						<RatingStars rating={row.reviewRating} label="Your rating" />
+					</span> : <Button size="sm" variant="outline" leftIcon={<Star aria-hidden="true" className="size-4" />}
+						onClick={() => setDialog({ kind: "review" })}>Rate booking</Button>
 				)}
 			</div>
 			{dialog?.kind === "reschedule" && confirmed && !row.arrivedAt && (

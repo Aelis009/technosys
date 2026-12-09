@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { db } from "../../../db/index.ts";
 import {
 	bookingPayments as payments, bookingReservations as reservations,
-	customerBookingRequests as requests, users,
+	customerBookingRequests as requests, subServiceCategories as services, users,
 } from "../../../db/schema.ts";
 import { unreadBookingChat } from "./booking-chat.server.ts";
 import { verifiedBooking } from "./paid-booking.server.ts";
@@ -16,6 +16,7 @@ export function readTechnicianBookings(database: Pick<typeof db, "select">, tech
 		id: requests.id, service: requests.serviceName, category: requests.categoryName,
 		status: requests.status, charge: requests.serviceChargePaise, paymentStatus: payments.status,
 		arrivedAt: requests.arrivedAt,
+		imageUrl: services.imageUrl, coins: reservations.coins,
 		date: reservations.slotDate, hour: reservations.slotHour,
 		name: users.name, phone: users.mobile, address: requests.addressSnapshot,
 		unreadMessages: unreadBookingChat("technician"),
@@ -23,6 +24,7 @@ export function readTechnicianBookings(database: Pick<typeof db, "select">, tech
 		.innerJoin(requests, eq(requests.id, reservations.requestId))
 		.innerJoin(payments, eq(payments.requestId, requests.id))
 		.innerJoin(users, eq(users.id, requests.customerId))
+		.innerJoin(services, eq(services.id, requests.subcategoryId))
 		.where(and(eq(reservations.technicianId, technicianId), verifiedBooking(), inArray(requests.status, statuses)))
 		.orderBy(slotOrder(reservations.slotDate), slotOrder(reservations.slotHour), asc(requests.id)).limit(100);
 }
