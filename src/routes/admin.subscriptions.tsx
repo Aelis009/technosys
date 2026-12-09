@@ -367,7 +367,7 @@ function AdminSubscriptions() {
 									const highlight = highlights.get(pack.id);
 									return (
 										<article
-											className="relative flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md"
+											className={`relative flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md ${pack.isActive ? "" : "opacity-65"}`}
 											key={pack.id}
 										>
 											{highlight && (
@@ -378,7 +378,7 @@ function AdminSubscriptions() {
 												</span>
 											)}
 											<span
-												className={`absolute right-4 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white ${pack.isActive ? "bg-emerald-500" : "bg-pink-500"}`}
+												className={`absolute right-4 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white ${pack.isActive ? "bg-emerald-600" : "bg-slate-600"}`}
 											>
 												{pack.isActive ? "Active" : "Inactive"}
 											</span>

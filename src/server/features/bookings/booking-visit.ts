@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { csrfMiddleware } from "../../auth/csrfMiddleware.ts";
-import { bookingReviewInput, rescheduleDateInput, saveRescheduleInput, sendVisitCodeInput, verifyVisitCodeInput } from "./booking-visit-model.ts";
+import { bookingComplaintInput, bookingReviewInput, rescheduleDateInput, saveRescheduleInput, sendVisitCodeInput, verifyVisitCodeInput } from "./booking-visit-model.ts";
 
 async function customerId() {
 	const { requireRole, AuthorizationError } = await import("../../auth/session.ts");
@@ -62,3 +62,11 @@ export const getPublicBookingReviews = createServerFn({ method: "GET" }).validat
 	const { readServiceReviews } = await import("./booking-feedback.server.ts");
 	return readServiceReviews(db, data);
 });
+
+export const complainAboutBooking = createServerFn({ method: "POST" })
+	.middleware([csrfMiddleware]).validator(bookingComplaintInput).handler(async ({ data }) => {
+		const id = await customerId();
+		const { db } = await import("../../../db/index.ts");
+		const { saveBookingComplaint } = await import("./booking-feedback.server.ts");
+		return saveBookingComplaint(db, id, data);
+	});

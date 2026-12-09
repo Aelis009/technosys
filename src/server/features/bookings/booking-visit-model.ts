@@ -23,6 +23,10 @@ export const bookingReviewInput = z.strictObject({
 	requestId, rating: z.number().int().min(1).max(5),
 	comment: z.string().trim().max(1000).refine((value) => !value.includes("\0")).optional(),
 });
+export const bookingComplaintInput = z.strictObject({
+	requestId,
+	message: z.string().trim().min(1).max(1000).refine((value) => !value.includes("\0")),
+});
 
 export const visitCodeMinutes = 10;
 export const visitCodeResendSeconds = 60;

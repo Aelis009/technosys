@@ -17,7 +17,7 @@ import { markBookingChatRead, readBookingChat, writeBookingChat } from "./bookin
 import { readTechnicianBookings } from "./technician-bookings.server.ts";
 import { sendVisitCode, verifyVisitCode } from "./booking-visit.server.ts";
 import { listRescheduleHours, saveBookingReschedule } from "./booking-reschedule.server.ts";
-import { readServiceReviews, saveBookingReview } from "./booking-feedback.server.ts";
+import { readAdminBookingFeedback, readServiceReviews, saveBookingComplaint, saveBookingReview } from "./booking-feedback.server.ts";
 
 const pglite = process.env.TECHNOSYS_CUSTOMERS_TEST_PGLITE;
 test("booking coverage, offer fan-out, reservation expiry, checkout and refunds", { skip: pglite ? undefined : "PGlite not configured" }, async (t) => {
@@ -247,8 +247,10 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	await assert.rejects(reconcileBookingRefund(db, refundGateway, late.id, lateClock()));
 	await reconcileBookingRefund(db, refundGateway, late.id, lateClock());
 	assert.equal((await listCustomerBookingRequests(db, otherCustomer, lateClock())).rows[0].paymentStatus, "refund_pending");
+	assert.equal((await sandbox.query("select refunded_at from booking_payments where request_id=$1", [late.id])).rows[0].refunded_at, null);
 	await reconcileBookingRefund(db, refundGateway, late.id, lateClock());
 	assert.equal((await listCustomerBookingRequests(db, otherCustomer, lateClock())).rows[0].paymentStatus, "refunded");
+	assert.equal(new Date((await sandbox.query("select refunded_at from booking_payments where request_id=$1", [late.id])).rows[0].refunded_at as string).getTime(), lateClock().getTime());
 	assert.equal(refundKeys.length, 2);
 	assert.equal(refundKeys[0], refundKeys[1]);
 
@@ -293,15 +295,22 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[1].code }, keySecret, lateClock), "closed");
 	assert.equal(await saveBookingReschedule(db, customer, { ...reschedule, hour: 12 }, lateClock), "closed");
 	assert.equal(await saveBookingReview(db, customer, { ...chatBooking, rating: 5 }), "unavailable");
+	const complaint = { ...chatBooking, message: "Private test complaint." };
+	assert.equal(await saveBookingComplaint(db, customer, complaint), "unavailable");
 	assert.deepEqual(await sendVisitCode(db, tech, completion, keySecret, mail, lateClock), { status: "sent" });
 	assert.equal(emails[2].destination, "customer@example.invalid");
 	assert.match(emails[2].subject, /visit-only completion/);
 	assert.equal(await verifyVisitCode(db, tech, { ...completion, outcome: "completed", code: emails[2].code }, keySecret, lateClock), "outcome-mismatch");
 	assert.equal(await verifyVisitCode(db, tech, { ...completion, code: emails[2].code }, keySecret, lateClock), "verified");
 	assert.equal(await saveBookingReview(db, otherCustomer, { ...chatBooking, rating: 5 }), "unavailable");
+	assert.equal(await saveBookingComplaint(db, otherCustomer, complaint), "unavailable");
+	assert.equal(await saveBookingComplaint(db, customer, complaint), "saved");
+	assert.equal(await saveBookingComplaint(db, customer, complaint), "already-submitted");
 	assert.equal(await saveBookingReview(db, customer, { ...chatBooking, rating: 5, comment: "Visit went well." }), "saved");
 	assert.equal(await saveBookingReview(db, customer, { ...chatBooking, rating: 2 }), "already-reviewed");
 	assert.deepEqual((await readServiceReviews(db, fan)).map(({ rating, comment }) => [rating, comment]), [[5, "Visit went well."]]);
+	assert.deepEqual((await readAdminBookingFeedback(db, "reviews", 1)).rows.map(({ message, rating }) => [message, rating]), [["Visit went well.", 5]]);
+	assert.deepEqual((await readAdminBookingFeedback(db, "complaints", 1)).rows.map(({ message, rating }) => [message, rating]), [[complaint.message, null]]);
 	assert.deepEqual((await sandbox.query("select balance from technician_wallets where technician_id=$1", [tech])).rows, [{ balance: "0.50" }]);
 
 	await sandbox.query("update technician_service_categories set is_enabled=false, disabled_reason='Test' where technician_id=$1", [tech]);

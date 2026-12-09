@@ -6,7 +6,7 @@ import {
 	type LayoutUser,
 } from "./navigation.ts";
 
-test("admin navigation enables Customers and Subscriptions but not Feedback", () => {
+test("admin navigation enables Customers, Subscriptions and Feedback", () => {
 	const items = getAdminNavItems();
 	const customers = items.find((item) => item.id === "customers");
 	assert.equal(customers?.to, "/admin/customers");
@@ -19,7 +19,10 @@ test("admin navigation enables Customers and Subscriptions but not Feedback", ()
 		items.find((item) => item.id === "subscriptions")?.comingSoon,
 		undefined,
 	);
-	assert.equal(items.find((item) => item.id === "feedback")?.comingSoon, true);
+	const feedback = items.find((item) => item.id === "feedback");
+	assert.equal(feedback?.to, "/admin/feedback");
+	assert.ok(feedback && !feedback.comingSoon);
+	assert.equal(items.find((item) => item.id === "categories")?.children, undefined);
 });
 
 test("availability appears only in the approved active technician menu", () => {

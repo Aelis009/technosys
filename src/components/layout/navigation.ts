@@ -112,7 +112,6 @@ export function getTechnicianNavItems(user: LayoutUser): NavItem[] {
 			id: "analytics",
 			label: "My Analytics",
 			to: "/technician/analytics",
-			comingSoon: true,
 		},
 	];
 }
@@ -143,20 +142,6 @@ export function getAdminNavItems(pendingTechniciansCount?: number): NavItem[] {
 			id: "categories",
 			label: "Categories",
 			to: "/admin/categories",
-			children: [
-				{
-					id: "main-categories",
-					label: "Main Categories",
-					to: "/admin/categories",
-					exact: true,
-				},
-				{
-					id: "subcategories",
-					label: "Subcategories",
-					to: "/admin/categories/subcategories",
-					exact: true,
-				},
-			],
 		},
 		{
 			id: "subscriptions",
@@ -167,7 +152,6 @@ export function getAdminNavItems(pendingTechniciansCount?: number): NavItem[] {
 			id: "feedback",
 			label: "Feedback",
 			to: "/admin/feedback",
-			comingSoon: true,
 		},
 		{
 			id: "profile",

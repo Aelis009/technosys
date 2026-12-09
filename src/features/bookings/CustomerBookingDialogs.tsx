@@ -7,7 +7,7 @@ import { publicBookingReviewsQuery, rescheduleHoursQuery } from "#/features/book
 import { useAccountScope } from "#/features/live/live-query";
 import { getAvailabilityClock } from "#/features/technician/availabilitySchedule";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
-import { rescheduleBooking, reviewBooking } from "#/server/features/bookings/booking-visit";
+import { complainAboutBooking, rescheduleBooking, reviewBooking } from "#/server/features/bookings/booking-visit";
 
 type DialogProps = {
 	requestId: string;
@@ -16,6 +16,45 @@ type DialogProps = {
 	notify: (tone: "success" | "error", text: string) => void;
 };
 const fieldClass = "mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2";
+
+export function BookingComplaintDialog({ requestId, close, refresh, notify }: DialogProps) {
+	const [message, setMessage] = useState("");
+	const [saving, setSaving] = useState(false);
+
+	async function submit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		if (!message.trim() || saving) return;
+		setSaving(true);
+		try {
+			const result = await complainAboutBooking({ data: { requestId, message } });
+			if (result === "unavailable") {
+				notify("error", "This booking isn’t eligible for a complaint.");
+				return;
+			}
+			notify("success", result === "saved" ? "Complaint submitted." : "A complaint was already submitted for this booking.");
+			close();
+			void refresh().catch(() => {});
+		} catch {
+			notify("error", "The complaint couldn’t be submitted. Try again.");
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	return <Modal open title="Report a service issue" onClose={() => { if (!saving) close(); }} closeOnBackdrop={!saving}>
+		<form onSubmit={submit} className="space-y-4">
+			<p className="text-sm text-slate-600">Tell us what happened. Your complaint is shared privately with Technosys support.</p>
+			<label className="block text-sm font-semibold">What went wrong?
+				<textarea className={fieldClass} value={message} maxLength={1000} rows={5} required disabled={saving}
+					onChange={(event) => setMessage(event.currentTarget.value)} />
+			</label>
+			<div className="flex justify-end gap-2">
+				<Button variant="outline" disabled={saving} onClick={close}>Cancel</Button>
+				<Button type="submit" isLoading={saving} disabled={!message.trim()}>Submit complaint</Button>
+			</div>
+		</form>
+	</Modal>;
+}
 
 export function RescheduleBookingDialog({ requestId, originalDate, originalHour, close, refresh, notify }: DialogProps & {
 	originalDate: string; originalHour: number;

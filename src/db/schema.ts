@@ -620,11 +620,13 @@ export const bookingPayments = pgTable("booking_payments", {
 	amountPaise: integer("amount_paise").notNull(),
 	status: text("status", { enum: ["creating", "review", "open", "paid", "refund_pending", "refund_review", "refunded"] }).notNull(),
 	capturedAt: timestamp("captured_at", { withTimezone: true, mode: "date" }),
+	refundedAt: timestamp("refunded_at", { withTimezone: true, mode: "date" }),
 	nextCheckAt: timestamp("next_check_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
 	createdAt: createdAt(),
 }, (table) => [
 	index("booking_payments_reconciliation_idx").on(table.status, table.nextCheckAt),
 	check("booking_payments_amount_check", sql`${table.amountPaise} >= 100`),
+	check("booking_payments_refunded_at_check", sql`${table.refundedAt} is null or ${table.status} = 'refunded'`),
 	check("booking_payments_state_check", sql`(
 		(${table.status} in ('creating', 'review') and ${table.providerOrderId} is null and ${table.providerPaymentId} is null)
 		or (${table.status} = 'open' and ${table.providerOrderId} is not null and ${table.providerPaymentId} is null)
@@ -668,6 +670,14 @@ export const bookingReviews = pgTable("booking_reviews", {
 }, (table) => [
 	check("booking_reviews_rating_check", sql`${table.rating} between 1 and 5`),
 	check("booking_reviews_comment_check", sql`${table.comment} is null or char_length(${table.comment}) between 1 and 1000`),
+]);
+
+export const bookingComplaints = pgTable("booking_complaints", {
+	requestId: uuid("request_id").primaryKey().references(() => customerBookingRequests.id, { onDelete: "restrict" }),
+	message: text("message").notNull(),
+	createdAt: createdAt(),
+}, (table) => [
+	check("booking_complaints_message_check", sql`char_length(btrim(${table.message})) between 1 and 1000`),
 ]);
 
 export const bookingChatMessages = pgTable("booking_chat_messages", {

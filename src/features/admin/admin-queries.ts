@@ -1,4 +1,5 @@
 import { liveQuery } from "#/features/live/live-query";
+import { getAdminBookingFeedback } from "#/server/features/admin/booking-feedback";
 import { getTechnicianControlHistory } from "#/server/features/admin/technician-controls";
 import { getTechnicianCounts, getTechnicianRequest, getTechnicianRequests, type listSchema } from "#/server/features/admin/technicians";
 import { getAdminCustomers } from "#/server/features/customer/admin-list";
@@ -9,6 +10,11 @@ import { getAdminPackages } from "#/server/features/subscriptions/functions";
 import type { packageSearch } from "#/server/features/subscriptions/model";
 import { getAdminBankChanges, getAdminIdentityChanges } from "#/server/features/technician/replacement-functions";
 import { getAdminServiceRequests, getTechnicianServiceHistory } from "#/server/features/technician/service-requests";
+
+export function adminFeedbackQuery(scope: string, search: { tab?: "complaints"; page?: number }) {
+	return liveQuery(scope, ["admin-feedback", search], ["admin"],
+		({ signal }) => getAdminBookingFeedback({ data: search, signal }));
+}
 
 export function adminCategoriesQuery(scope: string, kind: "main" | "sub", search: ReturnType<typeof parseCategorySearch>) {
 	return liveQuery(scope, ["admin-categories", kind, search], ["catalog"], async ({ signal }) => {

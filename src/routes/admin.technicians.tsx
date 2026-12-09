@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Pagination } from "#/components/ui/Pagination";
@@ -17,10 +18,10 @@ export const Route = createFileRoute("/admin/technicians")({
 		return { entry };
 	},
 	loaderDeps: ({ search }) => search,
-	loader: ({ context, deps }) => {
+	loader: ({ context, deps, cause }) => {
 		const scope = accountScope(context.auth);
-		return scope && context.entry.status === "authenticated" && context.entry.user.roles.includes("admin")
-			? context.queryClient.fetchQuery(adminTechniciansQuery(scope, deps))
+		return cause !== "stay" && scope && context.entry.status === "authenticated" && context.entry.user.roles.includes("admin")
+			? context.queryClient.fetchQuery(adminTechniciansQuery(scope, deps)).catch(() => null)
 			: null;
 	},
 	component: TechnicianRequests,
@@ -31,17 +32,27 @@ function TechnicianRequests() {
 	const initial = Route.useLoaderData();
 	const search = Route.useSearch();
 	const scope = useAccountScope();
-	const { data } = useQuery({
+	const navigate = Route.useNavigate();
+	const [draft, setDraft] = useState<{ value: string } | null>(null);
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	useEffect(() => () => clearTimeout(timer.current), []);
+	const allowed = entry.status === "authenticated" && entry.user.roles.includes("admin");
+	const { data, isError } = useQuery({
 		...adminTechniciansQuery(scope ?? "signed-out", search),
 		initialData: initial ?? undefined,
-		enabled: Boolean(scope && entry.status === "authenticated" && entry.user.roles.includes("admin")),
+		placeholderData: keepPreviousData,
+		enabled: Boolean(scope && allowed),
 	});
-	const navigate = useNavigate({ from: "/admin/technicians" });
-	if (
-		entry.status !== "authenticated" ||
-		!entry.user.roles.includes("admin") ||
-		!data
-	)
+
+	function filter(changes: Partial<typeof search>, editing = draft, replace = false) {
+		clearTimeout(timer.current);
+		const next = listSchema.parse({ ...search, search: editing?.value ?? search.search, ...changes, page: 1 });
+		void navigate({ search: next, replace, resetScroll: false }).finally(() => {
+			setDraft((current) => current === editing && current?.value === next.search ? null : current);
+		});
+	}
+
+	if (!allowed)
 		return (
 			<PublicLayout>
 				<p role="alert">
@@ -55,7 +66,7 @@ function TechnicianRequests() {
 		search: search.search,
 		status: search.status,
 		category: search.category,
-		page: String(data.page),
+		page: String(data?.page ?? search.page),
 	}).toString();
 
 	return (
@@ -65,46 +76,49 @@ function TechnicianRequests() {
 				Review technician applications and verification status.
 			</p>
 			<form
-				className="mb-5 flex flex-wrap gap-3"
+				role="search"
+				className="mb-5 grid gap-3 sm:grid-cols-[minmax(0,20rem)_minmax(0,12rem)_minmax(0,15rem)]"
 				onSubmit={(event) => {
 					event.preventDefault();
-					const form = new FormData(event.currentTarget);
-					void navigate({
-						search: listSchema.parse({
-							search: form.get("search"),
-							category: form.get("category"),
-							status: form.get("status"),
-							page: 1,
-						}),
-					});
+					if (draft) filter({}, draft, true);
 				}}
 			>
 				<input
-					key={search.search}
 					name="search"
-					defaultValue={search.search}
+					type="search"
+					value={draft?.value ?? search.search}
+					maxLength={100}
+					onBlur={() => {
+						if (draft?.value.trim() === search.search) setDraft(null);
+					}}
+					onChange={(event) => {
+						const editing = { value: event.currentTarget.value };
+						setDraft(editing);
+						clearTimeout(timer.current);
+						timer.current = setTimeout(() => filter({}, editing, true), 250);
+					}}
 					placeholder="Search name, email or phone"
 					aria-label="Search name, email or phone"
-					className="min-w-56 rounded-lg border border-slate-300 bg-white px-3 py-2"
+					className="min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2"
 				/>
 				<select
-					key={search.category}
 					name="category"
-					defaultValue={search.category}
+					value={search.category}
+					onChange={(event) => filter({ category: event.currentTarget.value })}
 					aria-label="Category"
 					className="rounded-lg border border-slate-300 bg-white px-3 py-2"
 				>
 					<option value="">All categories</option>
-					{data.categories.map((category) => (
+					{data?.categories.map((category) => (
 						<option key={category.id} value={category.id}>
 							{category.name}
 						</option>
 					))}
 				</select>
 				<select
-					key={search.status}
 					name="status"
-					defaultValue={search.status}
+					value={search.status}
+					onChange={(event) => filter({ status: listSchema.shape.status.parse(event.currentTarget.value) })}
 					aria-label="Status"
 					className="rounded-lg border border-slate-300 bg-white px-3 py-2"
 				>
@@ -115,14 +129,10 @@ function TechnicianRequests() {
 					<option value="all">All statuses</option>
 					<option value="archived">Archived</option>
 				</select>
-				<button
-					type="submit"
-					className="rounded-lg bg-brand-700 px-4 py-2 font-semibold text-white"
-				>
-					Apply filters
-				</button>
 			</form>
-			<div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+			{isError && <p role="alert" className="mb-4 text-sm text-rose-700">Couldn’t load technician requests. Try changing the filters or refreshing the page.</p>}
+			{!data && !isError && <p role="status" className="text-sm text-slate-600">Loading technician requests…</p>}
+			{data && <><div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
 				<table className="w-full min-w-[760px] text-left text-sm">
 					<thead className="bg-slate-50 text-slate-600">
 						<tr>
@@ -193,8 +203,12 @@ function TechnicianRequests() {
 				page={data.page}
 				totalItems={data.total}
 				pageSize={20}
-				onPageChange={(page) => void navigate({ search: { ...search, page } })}
+				onPageChange={(page) => {
+					if (draft && draft.value.trim() !== search.search) filter({}, draft, true);
+					else void navigate({ search: { ...search, page }, resetScroll: false });
+				}}
 			/>
+			</>}
 		</AdminLayout>
 	);
 }

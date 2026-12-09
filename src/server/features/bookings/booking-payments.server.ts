@@ -215,6 +215,7 @@ export async function reconcileBookingRefund(
 	await database.update(payments).set({
 		providerRefundId: refund.id,
 		status: refund.status === "processed" ? "refunded" : refund.status === "failed" ? "refund_review" : "refund_pending",
+		refundedAt: refund.status === "processed" ? now : null,
 	}).where(and(
 		eq(payments.requestId, requestId), eq(payments.status, "refund_pending"),
 		or(isNull(payments.providerRefundId), eq(payments.providerRefundId, refund.id)),

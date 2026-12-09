@@ -114,6 +114,7 @@ interface CategoryRow {
 export interface MainCategoryRow extends CategoryRow {
 	kind: "main";
 	subcategoryCount: number;
+	activeSubcategoryCount: number;
 }
 
 export interface SubcategoryRow extends CategoryRow {
@@ -134,7 +135,7 @@ export interface CategoryOption {
 export interface CategoryList {
 	rows: Array<MainCategoryRow | SubcategoryRow>;
 	parents: CategoryOption[];
-	counts: { total: number; active: number; inactive: number };
+	counts: { total: number; active: number; inactive: number; subcategories?: number };
 	totalItems: number;
 	page: number;
 }

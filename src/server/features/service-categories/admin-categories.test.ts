@@ -300,7 +300,8 @@ test("main list obtains database subcategory counts and exposes no Cloudinary pu
 	const { database, queries } = fakeDatabase((text) => {
 		if (text.includes("filter (where")) return [["1", "0"]];
 		if (text.includes("order by"))
-			return [[id, "Inactive category", null, null, false, "3"]];
+			return [[id, "Inactive category", null, null, false, "3", "2"]];
+		if (text === 'select count(*) from "sub_service_categories"') return [["3"]];
 		return [];
 	});
 	const result = await listAdminCategories("main", {}, database);
@@ -313,8 +314,10 @@ test("main list obtains database subcategory counts and exposes no Cloudinary pu
 			imageUrl: null,
 			isActive: false,
 			subcategoryCount: 3,
+			activeSubcategoryCount: 2,
 		},
 	]);
+	assert.equal(result.counts.subcategories, 3);
 	const query = queries.find(({ text }) => text.includes("order by"));
 	assert.match(
 		query?.text ?? "",

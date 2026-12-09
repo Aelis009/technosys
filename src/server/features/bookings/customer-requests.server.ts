@@ -3,7 +3,7 @@ import { and, desc, eq, isNotNull, isNull, lte, sql, type SQL } from "drizzle-or
 import type { z } from "zod";
 import type { db } from "../../../db/index.ts";
 import {
-	addresses, bookingPayments as payments, bookingReservations as reservations, bookingReviews as reviews, customerBookingRequests as requests, serviceCategories as categories,
+	addresses, bookingComplaints as complaints, bookingPayments as payments, bookingReservations as reservations, bookingReviews as reviews, customerBookingRequests as requests, serviceCategories as categories,
 	subServiceCategories as services, technicianAvailabilitySlots as slots,
 	technicianBookingOffers as offers, technicianProfiles as technicians,
 	technicianServiceCategories as grants, technicianSubcategoryServices as offerings, users,
@@ -107,6 +107,7 @@ export async function listCustomerBookingRequests(database: Reader, customerId: 
 		paymentStatus: payments.status,
 		arrivedAt: requests.arrivedAt,
 		reviewRating: reviews.rating,
+		complaintSubmitted: sql<boolean>`${complaints.requestId} is not null`,
 		technicianName: assignedTechnician.name,
 		technicianPhone: assignedTechnician.mobile,
 		assignedId: technicians.id,
@@ -115,6 +116,7 @@ export async function listCustomerBookingRequests(database: Reader, customerId: 
 		.leftJoin(reservations, eq(reservations.requestId, requests.id))
 		.leftJoin(payments, eq(payments.requestId, requests.id))
 		.leftJoin(reviews, eq(reviews.requestId, requests.id))
+		.leftJoin(complaints, eq(complaints.requestId, requests.id))
 		.leftJoin(technicians, and(eq(technicians.id, reservations.technicianId), verifiedBooking()))
 		.leftJoin(assignedTechnician, eq(assignedTechnician.id, technicians.userId))
 		.where(eq(requests.customerId, customerId)).orderBy(desc(requests.createdAt), desc(requests.id)).limit(50);

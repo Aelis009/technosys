@@ -228,7 +228,7 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	const originalHeading = await customer.page.getByRole("heading", { name: "Popular Categories" }).elementHandle();
 	disconnect();
 	await admin.page.goto(`${origin}/admin/categories`);
-	await admin.page.getByRole("button", { name: "Add main category" }).click();
+	await admin.page.getByRole("button", { name: "Add Category", exact: true }).click();
 	await admin.page.getByRole("dialog").getByLabel("Name").fill("Electrical Test");
 	await admin.page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
 	await admin.page.getByText("Electrical Test", { exact: true }).waitFor();
@@ -236,8 +236,17 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await reconnected;
 	assert.ok(await originalHeading.evaluate((heading: HTMLElement) => heading.isConnected));
 	const { rows: [category] } = await pool.query("select id from service_categories where name='Electrical Test'");
-	await admin.page.goto(`${origin}/admin/categories/subcategories?parent=${category.id}`);
-	await admin.page.getByRole("button", { name: "Add subcategory" }).click();
+	const categorySwitch = admin.page.getByRole("switch", { name: "Electrical Test active" });
+	await categorySwitch.click();
+	await admin.page.getByRole("dialog").getByRole("button", { name: "Deactivate" }).click();
+	await admin.page.getByRole("switch", { name: "Electrical Test active", checked: false }).waitFor();
+	await admin.page.locator("li.opacity-65").getByRole("switch", { name: "Electrical Test active" }).waitFor();
+	await categorySwitch.click();
+	await admin.page.getByRole("dialog").getByRole("button", { name: "Activate" }).click();
+	await admin.page.getByRole("switch", { name: "Electrical Test active", checked: true }).waitFor();
+	await admin.page.getByRole("link", { name: "Sub Service Categories", exact: true }).click();
+	assert.equal(new URL(admin.page.url()).pathname, "/admin/categories");
+	await admin.page.getByRole("button", { name: "Add Sub Category", exact: true }).click();
 	const editor = admin.page.getByRole("dialog");
 	await editor.getByLabel("Main category").selectOption(category.id);
 	await editor.getByLabel("Name").fill("Fan Repair Test");
@@ -246,6 +255,17 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await editor.getByLabel("Technician coin cost").fill("2.50");
 	await editor.getByRole("button", { name: "Create" }).click();
 	await admin.page.getByText("₹125.00", { exact: true }).waitFor();
+	await admin.page.getByText("2.5 coins", { exact: true }).waitFor();
+	await admin.page.getByText("Parent: Electrical Test", { exact: true }).waitFor();
+	await admin.page.setViewportSize({ width: 390, height: 844 });
+	const categoryTabs = admin.page.getByRole("navigation", { name: "Category views" });
+	const tabBounds = await categoryTabs.boundingBox();
+	assert.ok(tabBounds && Math.abs(tabBounds.x + tabBounds.width / 2 - 195) < 2);
+	assert.ok(await admin.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+	await admin.page.setViewportSize({ width: 1280, height: 720 });
+	await admin.page.getByText("Filters", { exact: true }).click();
+	await admin.page.getByLabel("Main category").selectOption(category.id);
+	await admin.page.getByText("Parent: Electrical Test", { exact: true }).waitFor();
 	t.diagnostic("Admin created the service and set its charge and coin cost.");
 	const { rows: [fan] } = await pool.query("select id from sub_service_categories where name='Fan Repair Test'");
 
@@ -268,6 +288,23 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	const wrongPin = await seedTechnician("Wrong PIN", { pin: "395002" });
 	const wrongService = await seedTechnician("Not Offering Fan Repair", { offer: false });
 	const wrongSlot = await seedTechnician("Different Slot", { hour: 13 });
+	await admin.page.goto(`${origin}/admin/technicians?status=all`);
+	const technicianSearch = admin.page.getByRole("searchbox", { name: "Search name, email or phone" });
+	await technicianSearch.fill("First ");
+	await admin.page.waitForURL((url: URL) => url.searchParams.get("search") === "First");
+	await admin.page.getByText("Second Technician", { exact: true }).waitFor({ state: "hidden" });
+	assert.equal(await technicianSearch.inputValue(), "First ");
+	assert.ok(await technicianSearch.evaluate((input: HTMLInputElement) => document.activeElement === input));
+	await technicianSearch.pressSequentially("Technician");
+	await admin.page.waitForURL((url: URL) => url.searchParams.get("search") === "First Technician");
+	assert.equal(await technicianSearch.count(), 1);
+	assert.equal(await admin.page.getByRole("button", { name: "Apply filters" }).count(), 0);
+	await admin.page.getByLabel("Status", { exact: true }).selectOption("rejected");
+	await admin.page.getByText("No technician requests found.").waitFor();
+	await admin.page.getByLabel("Status", { exact: true }).selectOption("approved");
+	await admin.page.getByLabel("Category", { exact: true }).selectOption(category.id);
+	await admin.page.waitForURL((url: URL) => url.searchParams.get("category") === category.id);
+	await admin.page.getByText("First Technician", { exact: true }).waitFor();
 	await first.page.goto(`${origin}/technician/profile`);
 	await first.page.getByRole("button", { name: "Enable Fan Repair Test" }).click();
 	await first.page.getByRole("button", { name: "Disable Fan Repair Test" }).waitFor();
@@ -518,6 +555,22 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await feedback.getByText(/Customer: Private Customer/).waitFor();
 	await feedback.getByText(/Service: Fan Repair Test/).waitFor();
 	await feedback.getByText("5.0", { exact: true }).waitFor();
+	await admin.page.goto(`${origin}/admin/feedback`);
+	await admin.page.getByText("Efficient service.", { exact: true }).waitFor();
+	await admin.page.getByRole("link", { name: "Complaints" }).click();
+	await admin.page.getByText("No service complaints have been submitted.").waitFor();
+	await customer.page.getByRole("button", { name: "Report an issue" }).click();
+	const complaint = customer.page.getByRole("dialog", { name: "Report a service issue" });
+	await complaint.getByLabel("What went wrong?").fill("Private booking complaint.");
+	await complaint.getByRole("button", { name: "Submit complaint" }).click();
+	await customer.page.getByText("Complaint submitted", { exact: true }).waitFor();
+	await admin.page.getByText("Private booking complaint.", { exact: true }).waitFor();
+	await admin.page.getByText(/Technician: First Technician/).waitFor();
+	assert.equal(await feedback.getByText("Private booking complaint.", { exact: true }).count(), 0);
+	const privateAdminPage = await customer.context.newPage();
+	await privateAdminPage.goto(`${origin}/admin/feedback?tab=complaints`);
+	await privateAdminPage.getByRole("alert").filter({ hasText: "You do not have permission to view feedback." }).waitFor();
+	await privateAdminPage.close();
 	await second.page.goto(`${origin}/technician/feedback`);
 	await second.page.getByText(/No feedback yet/).waitFor();
 	await feedback.close();
@@ -528,6 +581,12 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	const buyer = await seedTechnician("Coin Buyer", { offer: false });
 	await pool.query("update technician_wallets set balance=0 where technician_id=$1", [buyer.technicianId]);
 	await pool.query("insert into subscription_packages(name, description, price_paise, coins) values ('Classic', 'Starter package', 19900, 15)");
+	await pool.query("insert into subscription_packages(name, description, price_paise, coins, is_active) values ('Retired Plan', 'Previously offered', 9900, 5, false)");
+	await admin.page.goto(`${origin}/admin/subscriptions`);
+	await admin.page.locator("article.opacity-65").getByText("Retired Plan", { exact: true }).waitFor();
+	await admin.page.goto(`${origin}/admin/dashboard`);
+	const adminTotals = admin.page.getByRole("region", { name: "Dashboard totals" });
+	await adminTotals.getByText("₹125.00", { exact: true }).waitFor();
 	await buyer.context.route("https://checkout.razorpay.com/v1/checkout.js", (route: any) => route.fulfill({
 		contentType: "application/javascript",
 		body: "window.Razorpay = class { constructor(options) { this.options = options; } open() { window.__walletCheckout = this.options; } };",
@@ -554,9 +613,49 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	capturedWalletOrders.add("order_Wallet2");
 	await check.click();
 	await buyer.page.getByText("30.00 coins", { exact: true }).waitFor();
+	await adminTotals.getByText("₹523.00", { exact: true }).waitFor({ timeout: 8000 });
 	const { rows: [buyerWallet] } = await pool.query("select balance from technician_wallets where technician_id=$1", [buyer.technicianId]);
 	assert.equal(buyerWallet.balance, "30.00");
 	t.diagnostic("A zero-coin technician bought a package with Test Mode keys alone and recovered a second payment whose checkout callback was missed.");
+
+	await Promise.all([
+		first.page.goto(`${origin}/technician/analytics`),
+		second.page.goto(`${origin}/technician/analytics`),
+	]);
+	await first.page.getByRole("heading", { name: "My Analytics Dashboard" }).waitFor();
+	await first.page.getByText("₹125.00", { exact: true }).first().waitFor();
+	await first.page.getByRole("region", { name: "Today's live activity" }).getByText("₹125.00", { exact: true }).waitFor();
+	await admin.page.getByRole("region", { name: "Today's live activity" }).getByText("₹523.00", { exact: true }).waitFor();
+	await second.page.getByRole("heading", { name: "My Analytics Dashboard" }).waitFor();
+	await second.page.getByRole("region", { name: "Service Charges by category" }).waitFor();
+	assert.equal(await second.page.getByText("₹125.00", { exact: true }).count(), 0);
+	const customerAnalytics = await customer.context.newPage();
+	await customerAnalytics.goto(`${origin}/technician/analytics`);
+	await customerAnalytics.getByRole("alert").filter({ hasText: "Analytics is only available to approved, active technicians." }).waitFor();
+	await customerAnalytics.goto(`${origin}/admin/dashboard`);
+	await customerAnalytics.getByRole("alert").filter({ hasText: "You do not have permission to view this page." }).waitFor();
+	await customerAnalytics.close();
+
+	for (const page of [first.page, admin.page]) {
+		await page.setViewportSize({ width: 390, height: 680 });
+		const range = page.getByLabel("Analytics date range");
+		const refresh = page.getByRole("button", { name: "Refresh Data", exact: true });
+		await range.selectOption("7");
+		await page.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight);
+		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+		const scroll = await page.evaluate(() => window.scrollY);
+		const bounds = await refresh.boundingBox();
+		assert.ok(scroll > 0 && bounds && bounds.y >= 62 && bounds.y < 180, "Analytics refresh stays below the header at the bottom of the page");
+		await refresh.click();
+		await page.waitForFunction(() => !Array.from(document.querySelectorAll("button")).some(
+			(button) => button.textContent?.trim() === "Refresh Data" && button.getAttribute("aria-busy") === "true",
+		));
+		assert.equal(await range.inputValue(), "7");
+		assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - scroll) <= 2, "Refresh preserves analytics scroll position");
+		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+		await page.setViewportSize({ width: 1280, height: 720 });
+	}
+	t.diagnostic("Both analytics dashboards showed verified figures. Technician figures were isolated and Refresh stayed usable while scrolled on mobile.");
 
 	if (audit) {
 		async function measurePage(label: string, page: typeof customer.page, path: string, ready: () => Promise<void>) {

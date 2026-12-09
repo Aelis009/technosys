@@ -73,14 +73,15 @@ export async function listAdminCategories(
 				isActive: table.isActive,
 			};
 			if (kind === "main") {
+				const subcategoriesForMain = sql`from ${sub}
+					where ${sql.identifier(getTableName(sub))}.${sql.identifier(sub.categoryId.name)}
+						= ${sql.identifier(getTableName(main))}.${sql.identifier(main.id.name)}`;
+				const [{ total: subcategories }] = await tx.select({ total: count() }).from(sub);
 				const rows = await tx
 					.select({
 						...commonFields,
-						subcategoryCount: sql<number>`(
-						select count(*) from ${sub}
-						where ${sql.identifier(getTableName(sub))}.${sql.identifier(sub.categoryId.name)}
-							= ${sql.identifier(getTableName(main))}.${sql.identifier(main.id.name)}
-					)`.mapWith(Number),
+						subcategoryCount: sql<number>`(select count(*) ${subcategoriesForMain})`.mapWith(Number),
+						activeSubcategoryCount: sql<number>`(select count(*) ${subcategoriesForMain} and ${sub.isActive})`.mapWith(Number),
 					})
 					.from(main)
 					.where(filter)
@@ -90,7 +91,7 @@ export async function listAdminCategories(
 				return {
 					rows: rows.map((row) => ({ ...row, kind })),
 					parents: [],
-					counts,
+					counts: { ...counts, subcategories },
 					totalItems,
 					page,
 				};

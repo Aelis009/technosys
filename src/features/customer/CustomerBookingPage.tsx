@@ -7,7 +7,7 @@ import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { BookingContactActions } from "#/features/bookings/BookingContactActions";
 import { formatBookingAddress } from "#/features/bookings/booking-address";
-import { BookingReviewDialog, RescheduleBookingDialog } from "#/features/bookings/CustomerBookingDialogs";
+import { BookingComplaintDialog, BookingReviewDialog, RescheduleBookingDialog } from "#/features/bookings/CustomerBookingDialogs";
 import { RatingStars } from "#/features/bookings/RatingStars";
 import { customerBookingsQuery } from "#/features/bookings/booking-queries";
 import { useAccountScope } from "#/features/live/live-query";
@@ -66,7 +66,7 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 	row: RequestRow; now: number; checkoutEnabled: boolean; refresh: () => Promise<void>;
 	notify: ReturnType<typeof useToast>["notify"];
 }) {
-	const [dialog, setDialog] = useState<{ kind: "reschedule"; date: string; hour: number } | { kind: "review" }>();
+	const [dialog, setDialog] = useState<{ kind: "reschedule"; date: string; hour: number } | { kind: "review" | "complaint" }>();
 	const ended = searchEnded(row, now);
 	const searching = row.status === "searching" && !ended;
 	const paymentExpired = paymentWindowEnded(row, now);
@@ -150,6 +150,10 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 					</span> : <Button size="sm" variant="outline" leftIcon={<Star aria-hidden="true" className="size-4" />}
 						onClick={() => setDialog({ kind: "review" })}>Rate booking</Button>
 				)}
+				{(completed || visitOnly) && row.paymentStatus === "paid" && (
+					row.complaintSubmitted ? <span className="text-sm font-medium text-slate-600">Complaint submitted</span>
+						: <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "complaint" })}>Report an issue</Button>
+				)}
 			</div>
 			{dialog?.kind === "reschedule" && confirmed && !row.arrivedAt && (
 				<RescheduleBookingDialog requestId={row.id} originalDate={dialog.date} originalHour={dialog.hour}
@@ -157,6 +161,9 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 			)}
 			{dialog?.kind === "review" && !row.reviewRating && (
 				<BookingReviewDialog requestId={row.id} serviceId={row.subcategoryId} refresh={refresh} notify={notify} close={() => setDialog(undefined)} />
+			)}
+			{dialog?.kind === "complaint" && !row.complaintSubmitted && (
+				<BookingComplaintDialog requestId={row.id} refresh={refresh} notify={notify} close={() => setDialog(undefined)} />
 			)}
 			{paymentPending && (!checkoutEnabled || paymentNeedsReview) && (
 				<p className="mt-2 text-sm text-slate-700">
