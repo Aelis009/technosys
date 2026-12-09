@@ -2,7 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 import { getStaffHome } from "#/features/auth/staffHome";
 import { LandingPage } from "#/features/landing/LandingPage";
-import { getPublicServiceCategories } from "#/server/features/service-categories/public";
+import { serviceCategoriesQuery } from "#/features/landing/catalog-queries";
 
 export const Route = createFileRoute("/")({
 	beforeLoad: ({ context: { auth } }) => {
@@ -29,7 +29,7 @@ export const Route = createFileRoute("/")({
 			},
 		],
 	}),
-	loader: () => getPublicServiceCategories().catch(() => ({ ok: false as const })),
+	loader: ({ context }) => context.queryClient.fetchQuery(serviceCategoriesQuery).catch(() => ({ ok: false as const })),
 	component: Home,
 });
 

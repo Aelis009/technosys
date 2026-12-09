@@ -1,9 +1,9 @@
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import type { db } from "../../../db/index.ts";
 import {
-	addresses, bookingPayments as payments, bookingReservations as reservations, customerBookingRequests as requests, serviceCategories as categories,
+	addresses, bookingPayments as payments, bookingReservations as reservations, bookingReviews as reviews, customerBookingRequests as requests, serviceCategories as categories,
 	subServiceCategories as services, technicianAvailabilitySlots as slots,
 	technicianBookingOffers as offers, technicianProfiles as technicians,
 	technicianServiceCategories as grants, technicianSubcategoryServices as offerings, users,
@@ -33,7 +33,7 @@ const addressSelection = {
 	pincode: addresses.pincode,
 };
 
-export function availableTechnicians(database: Reader, categoryId: string, pin: string) {
+export function availableTechnicians(database: Reader, categoryId: string, pin: string | SQL<string>) {
 	return database.select({
 		technicianId: offerings.technicianId,
 		subcategoryId: offerings.subcategoryId,
@@ -52,7 +52,7 @@ export function availableTechnicians(database: Reader, categoryId: string, pin: 
 			eq(categories.id, categoryId), eq(categories.isActive, true), eq(services.isActive, true),
 			isNotNull(services.serviceChargePaise), eq(grants.isEnabled, true), eq(offerings.isEnabled, true),
 			eq(technicians.verificationStatus, "approved"), eq(technicians.activeStatus, "active"),
-			isNull(technicians.archivedAt), eq(nonblank(technicianAddress.pincode), pin.trim()),
+			isNull(technicians.archivedAt), eq(nonblank(technicianAddress.pincode), typeof pin === "string" ? pin.trim() : pin),
 		)).as("eligible_booking_technicians");
 }
 
@@ -63,20 +63,22 @@ async function ownedAddress(database: Reader, customerId: string, addressId: str
 }
 
 export async function customerBookingOptions(database: Reader, customerId: string) {
-	const [customer] = await database.select({ ready: customerBookingReady() }).from(users).where(eq(users.id, customerId));
-	const [saved, catalog] = await Promise.all([
+	const [[customer], saved] = await Promise.all([
+		database.select({ ready: customerBookingReady() }).from(users).where(eq(users.id, customerId)),
 		database.select({ ...addressSelection, isDefault: addresses.isDefault }).from(addresses)
 			.where(and(customerOwnsAddress(customerId), usableCustomerAddress())).orderBy(desc(addresses.isDefault), addresses.label, addresses.id),
-		database.select({ id: categories.id, name: categories.name }).from(categories)
-			.where(eq(categories.isActive, true)).orderBy(categories.name),
 	]);
-	return { ready: customer?.ready ?? false, addresses: saved, categories: catalog };
+	return { ready: customer?.ready ?? false, addresses: saved };
+}
+
+function ownedBookingPin(database: Reader, customerId: string, addressId: string) {
+	const pin = database.select({ pin: nonblank(addresses.pincode) }).from(addresses)
+		.where(and(eq(addresses.id, addressId), customerOwnsAddress(customerId), usableCustomerAddress()));
+	return sql<string>`(${pin})`;
 }
 
 export async function bookingCoverage(database: Reader, customerId: string, input: z.output<typeof bookingCoverageSchema>) {
-	const address = await ownedAddress(database, customerId, input.addressId);
-	if (!address) return [];
-	const eligible = availableTechnicians(database, input.categoryId, address.pincode);
+	const eligible = availableTechnicians(database, input.categoryId, ownedBookingPin(database, customerId, input.addressId));
 	const rows = await database.selectDistinct({
 		id: eligible.subcategoryId, name: eligible.name, description: eligible.description, charge: eligible.charge,
 	}).from(eligible).orderBy(eligible.name);
@@ -84,10 +86,9 @@ export async function bookingCoverage(database: Reader, customerId: string, inpu
 }
 
 export async function bookingAvailableHours(database: Reader, customerId: string, input: z.output<typeof bookingSlotsSchema>, now = new Date()) {
-	const address = await ownedAddress(database, customerId, input.addressId);
 	const clock = getAvailabilityClock(now);
-	if (!address || input.date < clock.today) return [];
-	const eligible = availableTechnicians(database, input.categoryId, address.pincode);
+	if (input.date < clock.today) return [];
+	const eligible = availableTechnicians(database, input.categoryId, ownedBookingPin(database, customerId, input.addressId));
 	const rows = await database.selectDistinct({ hour: slots.startHour }).from(eligible)
 		.innerJoin(slots, and(eq(slots.technicianId, eligible.technicianId), eq(slots.date, input.date)))
 		.where(and(eq(eligible.subcategoryId, input.subcategoryId), unreservedSlot(database, eligible.technicianId, input.date, slots.startHour, now)))
@@ -99,10 +100,13 @@ export async function listCustomerBookingRequests(database: Reader, customerId: 
 	const rows = await database.select({
 		id: requests.id, status: requests.status, categoryId: services.categoryId, categoryName: requests.categoryName,
 		addressId: requests.addressId, subcategoryId: requests.subcategoryId,
+		address: requests.addressSnapshot,
 		serviceName: requests.serviceName, charge: requests.serviceChargePaise, date: requests.slotDate, hour: requests.slotHour,
 		imageUrl: services.imageUrl,
 		expiresAt: requests.expiresAt, payUntil: reservations.expiresAt, reservationReleasedAt: reservations.releasedAt,
 		paymentStatus: payments.status,
+		arrivedAt: requests.arrivedAt,
+		reviewRating: reviews.rating,
 		technicianName: assignedTechnician.name,
 		technicianPhone: assignedTechnician.mobile,
 		assignedId: technicians.id,
@@ -110,6 +114,7 @@ export async function listCustomerBookingRequests(database: Reader, customerId: 
 	}).from(requests).innerJoin(services, eq(services.id, requests.subcategoryId))
 		.leftJoin(reservations, eq(reservations.requestId, requests.id))
 		.leftJoin(payments, eq(payments.requestId, requests.id))
+		.leftJoin(reviews, eq(reviews.requestId, requests.id))
 		.leftJoin(technicians, and(eq(technicians.id, reservations.technicianId), verifiedBooking()))
 		.leftJoin(assignedTechnician, eq(assignedTechnician.id, technicians.userId))
 		.where(eq(requests.customerId, customerId)).orderBy(desc(requests.createdAt), desc(requests.id)).limit(50);

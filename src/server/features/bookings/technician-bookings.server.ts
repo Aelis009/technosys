@@ -15,6 +15,7 @@ export function readTechnicianBookings(database: Pick<typeof db, "select">, tech
 	return database.select({
 		id: requests.id, service: requests.serviceName, category: requests.categoryName,
 		status: requests.status, charge: requests.serviceChargePaise, paymentStatus: payments.status,
+		arrivedAt: requests.arrivedAt,
 		date: reservations.slotDate, hour: reservations.slotHour,
 		name: users.name, phone: users.mobile, address: requests.addressSnapshot,
 		unreadMessages: unreadBookingChat("technician"),

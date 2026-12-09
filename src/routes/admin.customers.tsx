@@ -1,13 +1,16 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { adminCustomersQuery } from "#/features/admin/admin-queries";
 import { CustomerAdminPage } from "#/features/admin/customers/CustomerAdminPage";
-import { getAdminCustomers } from "#/server/features/customer/admin-list";
+import { accountScope, useAccountScope } from "#/features/live/live-query";
 import { parseCustomerSearch } from "#/server/features/customer/admin-model";
 
 export const Route = createFileRoute("/admin/customers")({
 	validateSearch: parseCustomerSearch,
 	loaderDeps: ({ search }) => search,
-	loader: async ({ deps }) => {
-		const result = await getAdminCustomers({ data: { ...deps } });
+	loader: async ({ context, deps }) => {
+		const result = await context.queryClient.fetchQuery(adminCustomersQuery(accountScope(context.auth) ?? "signed-out", deps))
+			.catch(() => ({ status: "unavailable" as const }));
 		if (result.status === "guest") throw redirect({ to: "/technician/login" });
 		if (
 			result.status === "admin" &&
@@ -33,8 +36,14 @@ export const Route = createFileRoute("/admin/customers")({
 });
 
 function CustomersRoute() {
-	const result = Route.useLoaderData();
+	const initial = Route.useLoaderData();
 	const search = Route.useSearch();
+	const scope = useAccountScope();
+	const { data: result = initial } = useQuery({
+		...adminCustomersQuery(scope ?? "signed-out", search),
+		initialData: initial.status !== "unavailable" ? initial : undefined,
+		enabled: Boolean(scope && initial.status === "admin"),
+	});
 	const navigate = Route.useNavigate();
 	return (
 		<CustomerAdminPage

@@ -1,26 +1,20 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Modal } from "#/components/ui/Modal";
-import { useLiveUpdates } from "#/features/live/LiveUpdates";
+import { bookingCoverageQuery, bookingHoursQuery, bookingOptionsQuery, customerBookingsQuery } from "#/features/bookings/booking-queries";
+import { formatBookingAddress } from "#/features/bookings/booking-address";
+import { useAccountScope } from "#/features/live/live-query";
 import { getAvailabilityClock } from "#/features/technician/availabilitySchedule";
 import { paiseToRupees } from "#/lib/rupees";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
-import {
-	getBookingAvailableHours,
-	getBookingCoverage,
-	getCustomerBookingOptions,
-	sendBookingRequest,
-} from "#/server/features/bookings/customer-requests";
+import { sendBookingRequest } from "#/server/features/bookings/customer-requests";
 import type { PublicSubservice } from "#/server/features/service-categories/public";
 
-type Options = Awaited<ReturnType<typeof getCustomerBookingOptions>>;
-type Coverage = Awaited<ReturnType<typeof getBookingCoverage>>;
 type Notify = (tone: "success" | "error", message: string) => void;
 const field = "mt-1.5 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900";
-const optionTopics = ["profile"] as const;
-const coverageTopics = ["catalog", "supply", "profile"] as const;
 
 function BookingAlert({ children }: { children: ReactNode }) {
 	return (
@@ -39,89 +33,47 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 	notify: Notify;
 }) {
 	const navigate = useNavigate();
-	const [options, setOptions] = useState<Options>();
-	const [addressId, setAddress] = useState("");
-	const [optionError, setOptionError] = useState(false);
-	const [optionAttempt, setOptionAttempt] = useState(0);
-	const [coverage, setCoverage] = useState<Coverage>();
-	const [hours, setHours] = useState<number[]>();
-	const [coverageError, setCoverageError] = useState(false);
-	const [slotsError, setSlotsError] = useState(false);
-	const [attempt, setAttempt] = useState(0);
+	const queryClient = useQueryClient();
+	const scope = useAccountScope();
+	const account = scope ?? "signed-out";
+	const optionsQuery = useQuery({ ...bookingOptionsQuery(account), enabled: Boolean(scope) });
+	const options = optionsQuery.data;
+	const [address, setAddress] = useState(initialAddress);
+	const selectedAddress = options?.addresses.find(({ id }) => id === address) ?? options?.addresses[0];
+	const addressId = selectedAddress?.id ?? "";
 	const [date, setDate] = useState("");
-	const [hour, setHour] = useState("");
+	const [slot, setSlot] = useState<{ addressId: string; hour: string }>();
+	const [slotUnavailable, setSlotUnavailable] = useState(false);
 	const [sending, setSending] = useState(false);
 	const [requestError, setRequestError] = useState("");
 	const today = getAvailabilityClock(new Date()).today;
+	const coverageQuery = useQuery({
+		...bookingCoverageQuery(account, { addressId, categoryId }, selectedAddress?.pincode),
+		enabled: Boolean(scope && addressId && options?.ready),
+	});
+	const coverage = coverageQuery.data;
 	const matchedService = coverage?.find((entry) => entry.id === service.id);
-	const hasCoverage = Boolean(matchedService);
-	const checkError = coverageError || slotsError;
+	const canCheckHours = Boolean(scope && matchedService && date && date >= today);
+	const hoursQuery = useQuery({
+		...bookingHoursQuery(account, { addressId, categoryId, subcategoryId: service.id, date }, selectedAddress?.pincode),
+		enabled: canCheckHours,
+	});
+	const hours = canCheckHours ? hoursQuery.data : undefined;
+	const desiredHour = slot?.addressId === addressId ? slot.hour : undefined;
+	const hour = desiredHour && hours?.includes(Number(desiredHour)) ? desiredHour : "";
+	const checkError = (!coverage && coverageQuery.isError) || (canCheckHours && !hours && hoursQuery.isError);
 	const charge = matchedService?.charge ?? service.serviceChargePaise;
-	const selectedAddress = options?.addresses.find(({ id }) => id === addressId);
-	useLiveUpdates(optionTopics, () => setOptionAttempt((value) => value + 1));
-	useLiveUpdates(coverageTopics, () => setAttempt((value) => value + 1));
-	const reportCoverageError = useEffectEvent(() => { if (!coverage) setCoverageError(true); });
-	const reportSlotsError = useEffectEvent(() => { if (!hours) setSlotsError(true); });
 
 	useEffect(() => {
-		let current = true;
-		void getCustomerBookingOptions().then((data) => {
-			if (!current) return;
-			setOptions(data);
-			setOptionError(false);
-			setAddress((previous) => data.addresses.some(({ id }) => id === previous)
-				? previous : data.addresses.find(({ id }) => id === initialAddress)?.id ?? data.addresses[0]?.id ?? "");
-		}).catch(() => { if (current) setOptionError(true); });
-		return () => { current = false; };
-	}, [initialAddress, optionAttempt]);
-
-	useEffect(() => {
-		setCoverage(undefined);
-		setHours(undefined);
-		setHour("");
-		setCoverageError(false);
-		setSlotsError(false);
-	}, [addressId]);
-
-	useEffect(() => {
-		if (!addressId || !options?.ready) return;
-		let current = true;
-		void getBookingCoverage({ data: { addressId, categoryId } }).then((data) => {
-			if (!current) return;
-			setCoverage(data);
-			setCoverageError(false);
-			if (!data.some(({ id }) => id === service.id)) {
-				setHours(undefined);
-				setHour("");
-				setSlotsError(false);
-			}
-		}).catch(() => { if (current) reportCoverageError(); });
-		return () => { current = false; };
-	}, [addressId, categoryId, service.id, options?.ready, selectedAddress?.pincode, attempt]);
-
-	useEffect(() => {
-		if (!hasCoverage || !date || date < today) return;
-		let current = true;
-		void getBookingAvailableHours({ data: { addressId, categoryId, subcategoryId: service.id, date } }).then((data) => {
-			if (!current) return;
-			setHours(data);
-			setHour((previous) => data.includes(Number(previous)) ? previous : "");
-			setSlotsError(false);
-		}).catch(() => { if (current) reportSlotsError(); });
-		return () => { current = false; };
-	}, [addressId, categoryId, service.id, date, today, hasCoverage, attempt]);
-
-	function resetChecks() {
-		setCoverage(undefined);
-		setHours(undefined);
-		setHour("");
-		setCoverageError(false);
-		setSlotsError(false);
-	}
+		if (desiredHour && ((coverage && !matchedService) || (hours && !hour))) {
+			setSlot(undefined);
+			setSlotUnavailable(true);
+		}
+	}, [desiredHour, coverage, matchedService, hours, hour]);
 
 	function recheck() {
-		resetChecks();
-		setAttempt((value) => value + 1);
+		void coverageQuery.refetch();
+		if (canCheckHours) void hoursQuery.refetch();
 	}
 
 	const canSend = Boolean(matchedService && date >= today && hour && hours?.includes(Number(hour)));
@@ -140,6 +92,7 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 				data: { addressId, categoryId, subcategoryId: service.id, date, hour: Number(hour), expectedChargePaise: matchedService.charge },
 			});
 			if (result.ok) {
+				void queryClient.invalidateQueries({ queryKey: customerBookingsQuery(account).queryKey });
 				await navigate({ to: "/customer/bookings", search: { sent: !result.reused } });
 				return;
 			}
@@ -170,11 +123,8 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 						)}
 					</div>
 				</div>
-				{!options && (optionError ? (
-					<BookingAlert>Saved addresses couldn’t be loaded. <button type="button" className="underline" onClick={() => {
-						setOptionError(false);
-						setOptionAttempt((value) => value + 1);
-					}}>Try again</button></BookingAlert>
+				{!options && (optionsQuery.isError ? (
+					<BookingAlert>Saved addresses couldn’t be loaded. <button type="button" className="underline" onClick={() => void optionsQuery.refetch()}>Try again</button></BookingAlert>
 				) : <p role="status" className="text-sm text-slate-600">Loading saved addresses…</p>)}
 				{options && !options.ready && (
 					<BookingAlert>
@@ -186,10 +136,10 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 					<label className="block text-sm font-semibold">
 						Service address
 						<select className={field} value={addressId} onChange={(event) => {
-							setAddress(event.currentTarget.value); setRequestError(""); resetChecks();
+							setAddress(event.currentTarget.value); setRequestError(""); setSlot(undefined); setSlotUnavailable(false);
 						}}>
 							{options.addresses.map((address) => (
-								<option key={address.id} value={address.id}>{[address.label, address.addressLine || address.street, address.city, address.pincode].filter(Boolean).join(", ")}</option>
+								<option key={address.id} value={address.id}>{address.label}: {formatBookingAddress(address)}</option>
 							))}
 						</select>
 					</label>
@@ -200,13 +150,13 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 							<label className="text-sm font-semibold">
 								Select date (IST)
 								<input type="date" min={today} value={date} className={field} onChange={(event) => {
-									setDate(event.currentTarget.value); setHour(""); setHours(undefined); setSlotsError(false); setRequestError("");
+									setDate(event.currentTarget.value); setSlot(undefined); setSlotUnavailable(false); setRequestError("");
 								}} />
 							</label>
 							<label className="text-sm font-semibold">
 								Time slot (IST)
 								<select className={field} value={hour} disabled={!hours?.length} onChange={(event) => {
-									setHour(event.currentTarget.value); setRequestError("");
+									setSlot({ addressId, hour: event.currentTarget.value }); setSlotUnavailable(false); setRequestError("");
 								}}>
 									<option value="">{date && date >= today && !hours && !checkError ? "Checking slots…" : "Choose a time slot"}</option>
 									{hours?.map((slot) => <option value={slot} key={slot}>{bookingSlotLabel(slot)}</option>)}
@@ -215,6 +165,7 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 						</div>
 					)}
 					{date && date < today && <BookingAlert>Choose today or a later date.</BookingAlert>}
+					{slotUnavailable && matchedService && !!hours?.length && <BookingAlert>Your selected time is no longer available. Choose another slot.</BookingAlert>}
 					{hours?.length === 0 && <BookingAlert>No technician available for this time. Choose another date.</BookingAlert>}
 					{checkError && <BookingAlert>Availability couldn’t be checked. <button type="button" className="underline" onClick={recheck}>Try again</button></BookingAlert>}
 				</fieldset>}

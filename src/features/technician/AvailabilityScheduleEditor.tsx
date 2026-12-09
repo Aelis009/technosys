@@ -189,7 +189,7 @@ export function AvailabilityScheduleEditor({
 				))}
 			</ul>
 			<p className="text-xs text-slate-600">
-				Reserved slots are held while a customer’s payment is pending.
+				Reserved slots include both confirmed bookings and bookings waiting for payment.
 			</p>
 			{busy === "loading" ? <output>Loading availability…</output> : null}
 			{error ? (

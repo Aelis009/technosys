@@ -32,7 +32,16 @@ export const getTechnicianControlHistory = createServerFn({ method: "GET" })
 		const { requireRole } = await import("../../auth/session.ts");
 		await requireRole("admin");
 		const { db } = await import("../../../db/index.ts");
-		const { technicianControlEvents: events } = await import("../../../db/schema.ts");
+		const {
+			technicianControlEvents: events, users, technicianServiceCategories: grants, serviceCategories: categories,
+		} = await import("../../../db/schema.ts");
 		const { eq, desc } = await import("drizzle-orm");
-		return db.select().from(events).where(eq(events.technicianId, data)).orderBy(desc(events.createdAt));
+		return db.select({
+			id: events.id, action: events.action, createdAt: events.createdAt, reason: events.reason,
+			actorName: users.name, serviceName: categories.name,
+		}).from(events)
+			.innerJoin(users, eq(users.id, events.actorId))
+			.leftJoin(grants, eq(grants.id, events.grantId))
+			.leftJoin(categories, eq(categories.id, grants.categoryId))
+			.where(eq(events.technicianId, data)).orderBy(desc(events.createdAt));
 	});

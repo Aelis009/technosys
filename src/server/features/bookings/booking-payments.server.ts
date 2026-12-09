@@ -167,6 +167,31 @@ export async function verifyBookingPayment(
 	return settleVerifiedCapture(database, record.requestId, payment, now);
 }
 
+async function checkProviderOrder(
+	database: Database, gateway: Pick<BookingGateway, "orderPayments" | "fetchPayment">,
+	orderId: string, amountPaise: number, clock = () => new Date(),
+): Promise<Settlement> {
+	const captured = (await gateway.orderPayments(orderId))
+		.filter((payment) => matchesCapturedPayment({ providerOrderId: orderId, pricePaise: amountPaise }, payment));
+	if (captured.length > 1) throw new Error("More than one captured payment on a booking order.");
+	return captured[0] ? verifyBookingPayment(database, gateway, { orderId, paymentId: captured[0].id }, clock) : "awaiting_capture";
+}
+
+export async function checkOwnedBookingPayment(
+	database: Database, gateway: Pick<BookingGateway, "orderPayments" | "fetchPayment">, customerId: string, requestId: string,
+	clock = () => new Date(),
+): Promise<Settlement> {
+	const [record] = await database.select({ status: payments.status, orderId: payments.providerOrderId, amount: payments.amountPaise })
+		.from(payments).innerJoin(requests, eq(requests.id, payments.requestId))
+		.where(and(eq(requests.customerId, customerId), eq(requests.id, requestId)));
+	if (!record?.orderId) return "unknown";
+	if (record.status === "open") return checkProviderOrder(database, gateway, record.orderId, record.amount, clock);
+	if (record.status === "paid" || record.status === "refund_pending" || record.status === "refunded" || record.status === "refund_review") {
+		return record.status;
+	}
+	return "unknown";
+}
+
 export async function reconcileBookingRefund(
 	database: Database, gateway: RefundGateway, requestId: string, now = new Date(),
 ) {
@@ -213,13 +238,8 @@ export async function reconcileBookingPayments(database: Database, gateway: Book
 		try {
 			const orderId = record.providerOrderId;
 			if (record.status === "open" && orderId) {
-				const captured = (await gateway.orderPayments(orderId))
-					.filter((payment) => matchesCapturedPayment({ providerOrderId: orderId, pricePaise: record.amountPaise }, payment));
-				if (captured.length > 1) throw new Error("More than one captured payment on a booking order.");
-				if (captured[0]) {
-					const result = await verifyBookingPayment(database, gateway, { orderId, paymentId: captured[0].id }, clock);
-					if (result === "invalid" || result === "unknown") throw new Error("Booking payment did not match the order.");
-				}
+				const result = await checkProviderOrder(database, gateway, orderId, record.amountPaise, clock);
+				if (result === "invalid" || result === "unknown") throw new Error("Booking payment did not match the order.");
 			} else {
 				await reconcileBookingRefund(database, gateway, record.requestId, clock());
 			}

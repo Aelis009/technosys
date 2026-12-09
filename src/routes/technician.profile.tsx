@@ -1,4 +1,5 @@
-import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import {
 	BadgeCheck,
 	Camera,
@@ -23,6 +24,8 @@ import { UserAvatar } from "#/components/ui/UserAvatar";
 import { useToast } from "#/components/ui/useToast";
 import { AddressMapPicker, type AddressPin } from "#/features/auth/AddressMapPicker";
 import { useLogout } from "#/features/auth/useLogout";
+import { useLiveAccount } from "#/features/live/account-query";
+import { accountScope, liveQuery, refreshLiveQueries, useAccountScope } from "#/features/live/live-query";
 import { BankEditor } from "#/features/technician/BankEditor";
 import { ContactEditor } from "#/features/technician/ContactEditor";
 import { IdentityEditor } from "#/features/technician/IdentityEditor";
@@ -39,18 +42,20 @@ export const Route = createFileRoute("/technician/profile")({
 		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
 		return { entry };
 	},
-	loader: ({ context: { entry } }) =>
-		entry.status === "authenticated" &&
-		entry.user.roles.includes("technician") &&
-		entry.profile
-			? getTechnicianProfilePage().catch(() => null)
-			: null,
+	loader: ({ context: { entry, auth, queryClient } }) => {
+		const scope = accountScope(auth);
+		return scope && entry.status === "authenticated" && entry.user.roles.includes("technician") && entry.profile
+			? queryClient.fetchQuery(technicianProfileQuery(scope)).catch(() => null)
+			: null;
+	},
 	component: TechnicianProfile,
 });
 
 const cardClass =
 	"min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6";
 const fieldClass = "min-w-0 break-words";
+const technicianProfileQuery = (scope: string) =>
+	liveQuery(scope, ["technician-profile"], ["profile", "catalog"], ({ signal }) => getTechnicianProfilePage({ signal }));
 const addressFields = [
 	["addressLine", "Address line"],
 	["area", "Area"],
@@ -139,8 +144,15 @@ function StatusPill({
 }
 
 function TechnicianProfile() {
-	const { entry } = Route.useRouteContext();
-	const data = Route.useLoaderData();
+	const entry = getRouteEntry(useLiveAccount());
+	const queryClient = useQueryClient();
+	const initial = Route.useLoaderData();
+	const scope = useAccountScope();
+	const { data, refetch } = useQuery({
+		...technicianProfileQuery(scope ?? "signed-out"),
+		initialData: initial ?? undefined,
+		enabled: Boolean(scope && entry.status === "authenticated" && entry.user.roles.includes("technician") && entry.profile),
+	});
 	const [profile, categories, bank, identities, services] = data ?? [
 		null,
 		null,
@@ -149,7 +161,6 @@ function TechnicianProfile() {
 		null,
 	];
 	const logout = useLogout();
-	const router = useRouter();
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	const [detailsKey, setDetailsKey] = useState(0);
 	const [detailsBusy, setDetailsBusy] = useState(false);
@@ -238,14 +249,7 @@ function TechnicianProfile() {
 			setPhotoFile(null);
 			setPhotoOpen(false);
 			notify("success", file ? "Photo updated." : "Photo removed.");
-			await router
-				.invalidate()
-				.catch(() =>
-					notify(
-						"error",
-						"Photo changed, but the profile could not be refreshed. Reload the page.",
-					),
-				);
+			await refreshLiveQueries(queryClient, new Set(["profile"]), false, false);
 		} catch {
 			notify("error", "Unable to change the photo.");
 		} finally {
@@ -269,14 +273,7 @@ function TechnicianProfile() {
 			await saveOwnTechnicianProfile({ data: parsed.data });
 			setDetailsOpen(false);
 			notify("success", "Profile details saved.");
-			await router
-				.invalidate()
-				.catch(() =>
-					notify(
-						"error",
-						"Profile saved, but the page could not be refreshed. Reload the page.",
-					),
-				);
+			await refreshLiveQueries(queryClient, new Set(["profile"]), false, false);
 		} catch {
 			notify("error", "Unable to save profile details.");
 		} finally {
@@ -536,7 +533,7 @@ function TechnicianProfile() {
 										current={profile.mobile}
 										notify={notify}
 										refresh={async () => {
-											await router.invalidate();
+											await refetch();
 										}}
 										editable={!suspended}
 									/>
@@ -545,7 +542,7 @@ function TechnicianProfile() {
 										current={profile.email}
 										notify={notify}
 										refresh={async () => {
-											await router.invalidate();
+											await refetch();
 										}}
 										editable={!suspended}
 									/>
@@ -562,7 +559,7 @@ function TechnicianProfile() {
 						<ServiceRequests
 							data={services}
 							refresh={async () => {
-								await router.invalidate();
+								await refetch();
 							}}
 							notify={notify}
 						/>
@@ -578,7 +575,7 @@ function TechnicianProfile() {
 						<BankEditor
 							bank={bank}
 							refresh={async () => {
-								await router.invalidate();
+								await refetch();
 							}}
 							notify={notify}
 							editable={!suspended}
@@ -595,7 +592,7 @@ function TechnicianProfile() {
 						<IdentityEditor
 							changes={identities}
 							refresh={async () => {
-								await router.invalidate();
+								await refetch();
 							}}
 							notify={notify}
 							editable={!suspended}

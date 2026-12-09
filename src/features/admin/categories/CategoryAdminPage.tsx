@@ -1,4 +1,4 @@
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
@@ -37,6 +37,7 @@ interface CategoryAdminPageProps {
 	result: CategoryResult;
 	search: CategorySearch;
 	onSearch: (search: CategorySearch) => void;
+	refresh: () => Promise<unknown>;
 }
 
 const cell = "px-4 py-3 align-middle";
@@ -46,8 +47,8 @@ export function CategoryAdminPage({
 	result,
 	search,
 	onSearch,
+	refresh,
 }: CategoryAdminPageProps) {
-	const router = useRouter();
 	const [editor, setEditor] = useState<Editor | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
@@ -97,9 +98,9 @@ export function CategoryAdminPage({
 					: `${sub ? "Subcategory" : "Main category"} ${editor.row ? "updated" : "created"}.`,
 			);
 			try {
-				await router.invalidate();
+				await refresh();
 			} catch {
-				setNotice("Saved. Refresh the page to update the list.");
+				setNotice("Saved, but the list couldn’t be updated yet.");
 			}
 		} catch {
 			notify("error", "Could not save the category. Try again.");
@@ -259,7 +260,7 @@ function Summary({ counts }: { counts: CategoryList["counts"] }) {
 				>
 					<dt className="text-sm font-medium text-slate-600">{label}</dt>
 					<dd className="mt-1 text-xl font-semibold text-slate-900 sm:text-2xl">
-						{value.toLocaleString()}
+						{value.toLocaleString("en-IN")}
 					</dd>
 				</div>
 			))}

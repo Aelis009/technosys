@@ -1,0 +1,110 @@
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import type { z } from "zod";
+import type { db } from "../../../db/index.ts";
+import {
+	bookingPayments as payments, bookingReservations as reservations, bookingVerificationCodes as codes,
+	customerBookingRequests as requests, users,
+} from "../../../db/schema.ts";
+import { bookingSlotLabel } from "./customer-requests-model.ts";
+import { verifiedBooking } from "./paid-booking.server.ts";
+import {
+	type sendVisitCodeInput, type verifyVisitCodeInput, type VisitStage,
+	visitCodeMinutes, visitCodeResendSeconds,
+} from "./booking-visit-model.ts";
+
+type Database = Omit<typeof db, "$client">;
+type Reader = Pick<Database, "select">;
+type Mailer = (to: string, subject: string, text: string) => Promise<void>;
+const maxAttempts = 5;
+
+function bookingForVisit(database: Reader, technicianId: string, requestId: string) {
+	return database.select({
+		arrivedAt: requests.arrivedAt, email: users.email, emailVerified: users.isEmailVerified,
+		service: requests.serviceName, date: reservations.slotDate, hour: reservations.slotHour,
+		thread: reservations.chatThreadId,
+	}).from(requests)
+		.innerJoin(reservations, eq(reservations.requestId, requests.id))
+		.innerJoin(payments, eq(payments.requestId, requests.id))
+		.innerJoin(users, eq(users.id, requests.customerId))
+		.where(and(eq(requests.id, requestId), eq(reservations.technicianId, technicianId), eq(requests.status, "confirmed"),
+			eq(payments.status, "paid"), isNull(reservations.releasedAt), verifiedBooking()))
+		.for("update", { of: [requests, reservations] });
+}
+
+function codeDigest(secret: string, issueId: string, thread: string, email: string, stage: VisitStage, code: string) {
+	return createHmac("sha256", secret).update(JSON.stringify([issueId, thread, email, stage, code])).digest();
+}
+
+export async function sendVisitCode(
+	database: Database, technicianId: string, input: z.infer<typeof sendVisitCodeInput>, secret: string, send: Mailer,
+	clock = () => new Date(),
+) {
+	const issueId = randomUUID();
+	const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+	const outcome = input.stage === "completion" ? input.outcome : null;
+	const issue = await database.transaction(async (tx) => {
+		const [booking] = await bookingForVisit(tx, technicianId, input.requestId);
+		if (!booking || (input.stage === "arrival") === Boolean(booking.arrivedAt)) return { status: "closed" as const };
+		if (!booking.emailVerified || !booking.email) return { status: "email-unavailable" as const };
+		const key = and(eq(codes.requestId, input.requestId), eq(codes.stage, input.stage));
+		const [previous] = await tx.select({ createdAt: codes.createdAt }).from(codes).where(key);
+		const now = clock();
+		const retryAt = (previous?.createdAt.getTime() ?? 0) + visitCodeResendSeconds * 1000;
+		if (retryAt > now.getTime()) return { status: "cooldown" as const, retryAt };
+		const values = {
+			issueId, outcome, attempts: 0, createdAt: now, sentAt: null,
+			expiresAt: new Date(now.getTime() + visitCodeMinutes * 60_000),
+			codeHash: codeDigest(secret, issueId, booking.thread, booking.email, input.stage, code).toString("hex"),
+		};
+		await tx.insert(codes).values({ requestId: input.requestId, stage: input.stage, ...values })
+			.onConflictDoUpdate({ target: [codes.requestId, codes.stage], set: values });
+		return { status: "issue" as const, email: booking.email, service: booking.service, date: booking.date, hour: booking.hour };
+	});
+	if (issue.status !== "issue") return issue;
+	const purpose = input.stage === "arrival" ? "arrival" : outcome === "visit_only" ? "visit-only completion" : "completion";
+	try {
+		await send(issue.email, `Technosys booking ${purpose} code`,
+			`Your ${purpose} code is ${code}. It expires in ${visitCodeMinutes} minutes.\n\n` +
+			`${issue.service} · ${issue.date} · ${bookingSlotLabel(issue.hour)} IST\n\n` +
+			(input.stage === "arrival" ? "Share it only with your assigned technician after they arrive." :
+				outcome === "visit_only" ? "Share it only if you agree to close this appointment as Visit only." :
+					"Share it only if you agree the work is complete."));
+		const [sent] = await database.update(codes).set({ sentAt: clock() })
+			.where(and(eq(codes.requestId, input.requestId), eq(codes.stage, input.stage), eq(codes.issueId, issueId)))
+			.returning({ requestId: codes.requestId });
+		return { status: sent ? "sent" as const : "closed" as const };
+	} catch {
+		return { status: "send-failed" as const };
+	}
+}
+
+export async function verifyVisitCode(
+	database: Database, technicianId: string, input: z.infer<typeof verifyVisitCodeInput>, secret: string, clock = () => new Date(),
+) {
+	return database.transaction(async (tx) => {
+		const [booking] = await bookingForVisit(tx, technicianId, input.requestId);
+		if (!booking || (input.stage === "arrival") === Boolean(booking.arrivedAt)) return "closed" as const;
+		if (!booking.emailVerified || !booking.email) return "email-unavailable" as const;
+		const key = and(eq(codes.requestId, input.requestId), eq(codes.stage, input.stage));
+		const [challenge] = await tx.select().from(codes).where(key).for("update");
+		const now = clock();
+		if (!challenge?.sentAt || challenge.expiresAt <= now) return "expired" as const;
+		if (input.stage === "completion" && challenge.outcome !== input.outcome) return "outcome-mismatch" as const;
+		if (challenge.attempts >= maxAttempts) return "locked" as const;
+		const actual = codeDigest(secret, challenge.issueId, booking.thread, booking.email, input.stage, input.code);
+		const expected = Buffer.from(challenge.codeHash, "hex");
+		if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+			await tx.update(codes).set({ attempts: challenge.attempts + 1 }).where(key);
+			return challenge.attempts + 1 === maxAttempts ? "locked" as const : "incorrect" as const;
+		}
+		if (input.stage === "arrival") {
+			await tx.update(requests).set({ arrivedAt: now }).where(eq(requests.id, input.requestId));
+		} else {
+			if (!challenge.outcome) return "expired" as const;
+			await tx.update(requests).set({ status: challenge.outcome, closedAt: now }).where(eq(requests.id, input.requestId));
+		}
+		await tx.delete(codes).where(key);
+		return "verified" as const;
+	});
+}

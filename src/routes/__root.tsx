@@ -1,5 +1,6 @@
 import { TanStackDevtools } from "@tanstack/react-devtools";
-import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { createRootRouteWithContext, HeadContent, Scripts, useRouter } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import type { ReactNode } from "react";
 
@@ -7,7 +8,7 @@ import { LiveUpdates } from "#/features/live/LiveUpdates";
 import { type AuthState, getAuthState } from "#/server/auth/state";
 import appCss from "../styles.css?url";
 
-export const Route = createRootRoute({
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 	beforeLoad: async () => ({
 		auth: await getAuthState().catch(
 			(): AuthState => ({ status: "unavailable" }),
@@ -28,6 +29,7 @@ export const Route = createRootRoute({
 			},
 		],
 		links: [
+			{ rel: "icon", type: "image/png", href: "/Brandlogo.png" },
 			{
 				rel: "stylesheet",
 				href: appCss,
@@ -38,13 +40,16 @@ export const Route = createRootRoute({
 });
 
 function RootDocument({ children }: { children: ReactNode }) {
+	const { queryClient } = useRouter().options.context;
 	return (
 		<html lang="en">
 			<head>
 				<HeadContent />
 			</head>
 			<body className="min-h-dvh bg-slate-50 text-slate-900">
-				<LiveUpdates>{children}</LiveUpdates>
+				<QueryClientProvider client={queryClient}>
+					<LiveUpdates>{children}</LiveUpdates>
+				</QueryClientProvider>
 				<TanStackDevtools
 					config={{
 						position: "bottom-right",

@@ -11,10 +11,13 @@ import { bookingAvailableHours, bookingCoverage, customerBookingOptions, listCus
 import { bookingPaymentWindowMs, bookingRetryMs, bookingSearchMs, sendBookingRequestSchema } from "./customer-requests-model.ts";
 import { actOnTechnicianBookingOffer, readTechnicianBookingOffers } from "./technician-offers.server.ts";
 import { readAvailabilitySchedule, saveAvailabilitySchedule } from "../technician/availabilitySchedule.server.ts";
-import { beginBookingCheckout, reconcileBookingPayments, reconcileBookingRefund, verifyBookingPayment } from "./booking-payments.server.ts";
+import { beginBookingCheckout, checkOwnedBookingPayment, reconcileBookingPayments, reconcileBookingRefund, verifyBookingPayment } from "./booking-payments.server.ts";
 import type { BookingGateway } from "./booking-razorpay.server.ts";
 import { markBookingChatRead, readBookingChat, writeBookingChat } from "./booking-chat.server.ts";
 import { readTechnicianBookings } from "./technician-bookings.server.ts";
+import { sendVisitCode, verifyVisitCode } from "./booking-visit.server.ts";
+import { listRescheduleHours, saveBookingReschedule } from "./booking-reschedule.server.ts";
+import { readServiceReviews, saveBookingReview } from "./booking-feedback.server.ts";
 
 const pglite = process.env.TECHNOSYS_CUSTOMERS_TEST_PGLITE;
 test("booking coverage, offer fan-out, reservation expiry, checkout and refunds", { skip: pglite ? undefined : "PGlite not configured" }, async (t) => {
@@ -172,6 +175,9 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	assert.deepEqual(await readBookingChat(db, technicianChat, chatBooking), { ok: false });
 	assert.deepEqual(await readTechnicianBookings(db, tech, "active"), []);
 	paymentStatus = "captured";
+	const ownedOrderGateway = { ...gateway, orderPayments: async () => [await gateway.fetchPayment("pay_First")] };
+	assert.equal(await checkOwnedBookingPayment(db, ownedOrderGateway, otherCustomer, replacement.id), "unknown");
+	assert.equal(await checkOwnedBookingPayment(db, ownedOrderGateway, customer, replacement.id, paymentClock), "paid");
 	assert.equal(await verifyBookingPayment(db, gateway, { ...paymentProof, checkout: signed }, paymentClock), "paid");
 	assert.equal(await verifyBookingPayment(db, gateway, paymentProof, paymentClock), "paid");
 	const paid = (await listCustomerBookingRequests(db, customer, paymentClock())).rows[0];
@@ -255,11 +261,51 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	assert.deepEqual(await beginBookingCheckout(db, timedOut, customer, ambiguous.id, lateClock), { ok: false, reason: "review" });
 	assert.equal(attempts, 1);
 
+	const emails: { destination: string; subject: string; code: string }[] = [];
+	const mail = async (destination: string, subject: string, body: string) => {
+		const code = /\bcode is ([0-9]{6})\b/.exec(body)?.[1];
+		assert.ok(code);
+		emails.push({ destination, subject, code });
+	};
+	const arrival = { ...chatBooking, stage: "arrival" as const };
+	const completion = { ...chatBooking, stage: "completion" as const, outcome: "visit_only" as const };
+	assert.deepEqual(await sendVisitCode(db, otherService, arrival, keySecret, mail, lateClock), { status: "closed" });
+	assert.deepEqual(await sendVisitCode(db, tech, completion, keySecret, mail, lateClock), { status: "closed" });
+	assert.equal(emails.length, 0);
+	assert.deepEqual(await sendVisitCode(db, tech, arrival, keySecret, mail, lateClock), { status: "sent" });
+	assert.equal(emails[0].destination, "customer@example.invalid");
+	assert.match(emails[0].subject, /arrival/);
+	assert.equal((await sendVisitCode(db, tech, arrival, keySecret, mail, lateClock)).status, "cooldown");
+	assert.deepEqual(await listRescheduleHours(db, otherCustomer, replacement.id, input.date, lateClock()), { ok: false });
+	assert.deepEqual(await listRescheduleHours(db, customer, replacement.id, input.date, lateClock()), { ok: true, hours: [15] });
+	const reschedule = { ...chatBooking, date: input.date, hour: 15, expectedDate: input.date, expectedHour: 12 };
+	assert.equal(await saveBookingReschedule(db, customer, { ...reschedule, hour: 16 }, lateClock), "unavailable");
+	assert.equal((await readTechnicianBookings(db, tech, "active"))[0].hour, 12);
+	assert.equal(await saveBookingReschedule(db, customer, reschedule, lateClock), "moved");
+	assert.equal(await saveBookingReschedule(db, customer, reschedule, lateClock), "moved");
+	assert.equal((await readTechnicianBookings(db, tech, "active"))[0].hour, 15);
+	assert.equal((await sandbox.query("select count(*)::int as n from booking_reschedules")).rows[0].n, 1);
+	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[0].code }, keySecret, lateClock), "expired");
+	assert.deepEqual(await sendVisitCode(db, tech, arrival, keySecret, mail, lateClock), { status: "sent" });
+	const invalidCode = emails[1].code === "000000" ? "111111" : "000000";
+	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: invalidCode }, keySecret, lateClock), "incorrect");
+	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[1].code }, keySecret, lateClock), "verified");
+	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[1].code }, keySecret, lateClock), "closed");
+	assert.equal(await saveBookingReschedule(db, customer, { ...reschedule, hour: 12 }, lateClock), "closed");
+	assert.equal(await saveBookingReview(db, customer, { ...chatBooking, rating: 5 }), "unavailable");
+	assert.deepEqual(await sendVisitCode(db, tech, completion, keySecret, mail, lateClock), { status: "sent" });
+	assert.equal(emails[2].destination, "customer@example.invalid");
+	assert.match(emails[2].subject, /visit-only completion/);
+	assert.equal(await verifyVisitCode(db, tech, { ...completion, outcome: "completed", code: emails[2].code }, keySecret, lateClock), "outcome-mismatch");
+	assert.equal(await verifyVisitCode(db, tech, { ...completion, code: emails[2].code }, keySecret, lateClock), "verified");
+	assert.equal(await saveBookingReview(db, otherCustomer, { ...chatBooking, rating: 5 }), "unavailable");
+	assert.equal(await saveBookingReview(db, customer, { ...chatBooking, rating: 5, comment: "Visit went well." }), "saved");
+	assert.equal(await saveBookingReview(db, customer, { ...chatBooking, rating: 2 }), "already-reviewed");
+	assert.deepEqual((await readServiceReviews(db, fan)).map(({ rating, comment }) => [rating, comment]), [[5, "Visit went well."]]);
+	assert.deepEqual((await sandbox.query("select balance from technician_wallets where technician_id=$1", [tech])).rows, [{ balance: "0.50" }]);
+
 	await sandbox.query("update technician_service_categories set is_enabled=false, disabled_reason='Test' where technician_id=$1", [tech]);
 	assert.deepEqual(await bookingAvailableHours(db, customer, input, lateClock()), [12]);
-
-	// Lifecycle changes are fixtures here; the visit and cancellation actions are separate modules.
-	await sandbox.query("update customer_booking_requests set status='visit_only' where id=$1", [replacement.id]);
 	const closedChat = await readBookingChat(db, customerChat, chatBooking);
 	assert.ok(closedChat.ok && !closedChat.writable);
 	assert.equal(await writeBookingChat(db, customerChat, { ...text, clientMessageId: randomUUID() }), "closed");

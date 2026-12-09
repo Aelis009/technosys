@@ -1,15 +1,16 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { adminCategoriesQuery } from "#/features/admin/admin-queries";
 import { CategoryAdminPage } from "#/features/admin/categories/CategoryAdminPage";
-import { getAdminCategories } from "#/server/features/service-categories/admin-list";
+import { accountScope, useAccountScope } from "#/features/live/live-query";
 import { parseCategorySearch } from "#/server/features/service-categories/admin-model";
 
 export const Route = createFileRoute("/admin/categories_/subcategories")({
 	validateSearch: (search) => parseCategorySearch(search, "sub"),
 	loaderDeps: ({ search }) => search,
-	loader: async ({ deps }) => {
-		const result = await getAdminCategories({
-			data: { kind: "sub", search: { ...deps } },
-		});
+	loader: async ({ context, deps }) => {
+		const result = await context.queryClient.fetchQuery(adminCategoriesQuery(accountScope(context.auth) ?? "signed-out", "sub", deps))
+			.catch(() => ({ status: "unavailable" as const }));
 		if (result.status === "guest") throw redirect({ to: "/technician/login" });
 		if (
 			result.status === "admin" &&
@@ -32,8 +33,14 @@ export const Route = createFileRoute("/admin/categories_/subcategories")({
 });
 
 function SubcategoriesRoute() {
-	const result = Route.useLoaderData();
+	const initial = Route.useLoaderData();
 	const search = Route.useSearch();
+	const scope = useAccountScope();
+	const { data: result = initial, refetch } = useQuery({
+		...adminCategoriesQuery(scope ?? "signed-out", "sub", search),
+		initialData: initial.status !== "unavailable" ? initial : undefined,
+		enabled: Boolean(scope && initial.status === "admin"),
+	});
 	const navigate = Route.useNavigate();
 	return (
 		<CategoryAdminPage
@@ -41,6 +48,7 @@ function SubcategoriesRoute() {
 			result={result}
 			search={search}
 			onSearch={(search) => void navigate({ search })}
+			refresh={() => refetch({ throwOnError: true })}
 		/>
 	);
 }

@@ -17,7 +17,7 @@ export async function handleBookingWebhook(
 		return verifyBookingPayment(db, bookingRazorpay(config), { orderId, paymentId });
 	},
 ) {
-	if (!config) return new Response(null, { status: 503 });
+	if (!config?.webhookSecret) return new Response(null, { status: 503 });
 	const payload = await readSignedRazorpayWebhook(request, config.webhookSecret);
 	if (payload instanceof Response) return payload;
 	const event = z.object({ event: z.string() }).safeParse(payload);

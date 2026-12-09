@@ -1,4 +1,5 @@
-import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { AdminLayout } from "#/components/layout/AdminLayout";
@@ -10,12 +11,11 @@ import { IdentityChangeReview } from "#/features/admin/technicians/IdentityChang
 import { IdentityThumbnail } from "#/features/admin/technicians/IdentityThumbnail";
 import { ServiceRequestReview } from "#/features/admin/technicians/ServiceRequestReview";
 import { TechnicianControlHistory, TechnicianControls } from "#/features/admin/technicians/TechnicianControls";
-import { getTechnicianControlHistory } from "#/server/features/admin/technician-controls";
-import { getTechnicianServiceHistory } from "#/server/features/technician/service-requests";
-import { getAdminBankChanges, getAdminIdentityChanges } from "#/server/features/technician/replacement-functions";
+import { adminTechnicianDetailQuery } from "#/features/admin/admin-queries";
+import { accountScope, useAccountScope } from "#/features/live/live-query";
+import { formatIndiaDate } from "#/lib/india-date";
 import { getRouteEntry } from "#/server/auth/state";
 import {
-	getTechnicianRequest,
 	listSchema,
 	reviewTechnicianRequest,
 } from "#/server/features/admin/technicians";
@@ -27,20 +27,28 @@ export const Route = createFileRoute("/admin/technicians_/$technicianId")({
 		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
 		return { entry };
 	},
-	loader: ({ context, params }) =>
-		context.entry.status === "authenticated" &&
-		context.entry.user.roles.includes("admin") &&
-		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-			params.technicianId,
-		)
-			? Promise.all([getTechnicianRequest({ data: params.technicianId }), getAdminBankChanges({ data: params.technicianId }), getAdminIdentityChanges({ data: params.technicianId }), getTechnicianServiceHistory({ data: params.technicianId }), getTechnicianControlHistory({ data: params.technicianId })])
-			: null,
+	loader: ({ context, params }) => {
+		const scope = accountScope(context.auth);
+		return scope && context.entry.status === "authenticated" && context.entry.user.roles.includes("admin")
+			&& technicianIdPattern.test(params.technicianId)
+			? context.queryClient.fetchQuery(adminTechnicianDetailQuery(scope, params.technicianId))
+			: null;
+	},
 	component: TechnicianRequestDetail,
 });
 
+const technicianIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function TechnicianRequestDetail() {
 	const { entry } = Route.useRouteContext();
-	const data = Route.useLoaderData();
+	const initial = Route.useLoaderData();
+	const { technicianId } = Route.useParams();
+	const scope = useAccountScope();
+	const { data, refetch } = useQuery({
+		...adminTechnicianDetailQuery(scope ?? "signed-out", technicianId),
+		initialData: initial ?? undefined,
+		enabled: Boolean(scope && entry.status === "authenticated" && entry.user.roles.includes("admin") && technicianIdPattern.test(technicianId)),
+	});
 	const [request, bankChanges, identityChanges, serviceHistory, controlHistory] = data ?? [null, [], [], [], []];
 	const currentIdentity = identityChanges.find(
 		(change) => change.status === "approved" && change.isCurrent,
@@ -57,7 +65,7 @@ function TechnicianRequestDetail() {
 				url: `/api/admin/technician-documents/${document.id}`,
 			}));
 	const search = Route.useSearch();
-	const router = useRouter();
+	const refresh = async () => { await refetch(); };
 	const [reason, setReason] = useState("");
 	const [message, setMessage] = useState("");
 	const [busy, setBusy] = useState<"approved" | "rejected" | null>(null);
@@ -91,7 +99,7 @@ function TechnicianRequestDetail() {
 			if (result.success) notify("success", `Application ${decision}.`);
 			else setMessage("This application is no longer pending or is missing identity proof.");
 			try {
-				await router.invalidate();
+				await refresh();
 			} catch {
 				setMessage(result.success ? "Review completed. Refresh the page to update the request." : "The page could not be refreshed. Reload the page.");
 			}
@@ -162,7 +170,7 @@ function TechnicianRequestDetail() {
 													.join(", ")
 											: null,
 									],
-									["Applied", new Date(request.createdAt).toLocaleDateString()],
+									["Applied", formatIndiaDate(request.createdAt)],
 									["Account holder", request.bank?.accountHolderName],
 									["IFSC", request.bank?.ifscCode],
 								].map(([label, value]) => (
@@ -187,15 +195,15 @@ function TechnicianRequestDetail() {
 								</p>
 							)}
 						</section>
-						<TechnicianControls technicianId={request.id} technicianName={request.name || "Unnamed"} status={request.status} activeStatus={request.activeStatus} suspensionReason={request.suspensionReason} archivedAt={request.archivedAt} archiveReason={request.archiveReason} grants={request.grants} history={controlHistory} refresh={async () => { await router.invalidate(); }} notify={notify} />
+						<TechnicianControls technicianId={request.id} technicianName={request.name || "Unnamed"} status={request.status} activeStatus={request.activeStatus} suspensionReason={request.suspensionReason} archivedAt={request.archivedAt} archiveReason={request.archiveReason} grants={request.grants} history={controlHistory} refresh={refresh} notify={notify} />
 					</div>
 					<div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
 						<div className="min-w-0 space-y-5">
-						<ServiceRequestReview technicianId={request.id} assignments={request.categories} history={serviceHistory} refresh={async () => { await router.invalidate(); }} notify={notify} />
+						<ServiceRequestReview technicianId={request.id} assignments={request.categories} history={serviceHistory} refresh={refresh} notify={notify} />
 						<section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5">
 							<h2 className="mb-3 text-lg font-bold">Bank replacement requests</h2>
 							{bankChanges.length ? <ul className="space-y-3">{[...bankChanges].sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending")).map((change) => <BankChangeReview key={change.id} change={change}
-								refresh={async () => { await router.invalidate(); }}
+								refresh={refresh}
 								notify={notify} />)}</ul> : <p className="text-sm text-slate-600">No bank replacements.</p>}
 						</section>
 						<TechnicianControlHistory history={controlHistory} />
@@ -220,7 +228,7 @@ function TechnicianRequestDetail() {
 						<section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5">
 							<h2 className="mb-3 text-lg font-bold">Identity replacement requests</h2>
 							{identityChanges.length ? <ul className="space-y-3">{[...identityChanges].sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending")).map((change) => <IdentityChangeReview key={change.id} change={change}
-								refresh={async () => { await router.invalidate(); }}
+								refresh={refresh}
 								notify={notify} />)}</ul> : <p className="text-sm text-slate-600">No identity replacements.</p>}
 						</section>
 						</div>

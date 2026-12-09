@@ -1,18 +1,22 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Check, ClipboardList } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "#/components/ui/Button";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { BookingContactActions } from "#/features/bookings/BookingContactActions";
-import { useLiveUpdates } from "#/features/live/LiveUpdates";
-import { BookingPaymentButton } from "#/features/customer/BookingPaymentButton";
+import { formatBookingAddress } from "#/features/bookings/booking-address";
+import { BookingReviewDialog, RescheduleBookingDialog } from "#/features/bookings/CustomerBookingDialogs";
+import { customerBookingsQuery } from "#/features/bookings/booking-queries";
+import { useAccountScope } from "#/features/live/live-query";
+import { BookingPaymentButton, CheckBookingPayment } from "#/features/customer/BookingPaymentButton";
 import { paiseToRupees } from "#/lib/rupees";
 import { bookingRetryMs, bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
-import { getCustomerBookingRequests } from "#/server/features/bookings/customer-requests";
+import type { getCustomerBookingRequests } from "#/server/features/bookings/customer-requests";
 
 type Requests = Awaited<ReturnType<typeof getCustomerBookingRequests>>;
 type RequestRow = Requests["rows"][number];
-const bookingTopics = ["booking", "chat", "catalog", "profile"] as const;
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 
 function paymentWindowEnded(row: RequestRow, now: number) {
@@ -37,6 +41,7 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 	row: RequestRow; now: number; checkoutEnabled: boolean; refresh: () => Promise<void>;
 	notify: ReturnType<typeof useToast>["notify"];
 }) {
+	const [dialog, setDialog] = useState<{ kind: "reschedule"; date: string; hour: number } | { kind: "review" }>();
 	const ended = searchEnded(row, now);
 	const searching = row.status === "searching" && !ended;
 	const paymentExpired = paymentWindowEnded(row, now);
@@ -45,8 +50,9 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 	const completed = row.status === "completed";
 	const visitOnly = row.status === "visit_only";
 	const cancelled = row.status === "cancelled";
-	const progress = completed || visitOnly ? 3 : row.technician ? 1 : 0;
-	const technicianName = row.technician?.name ?? "Technician";
+	const inProgress = confirmed && Boolean(row.arrivedAt);
+	const progress = completed || visitOnly ? 3 : inProgress ? 2 : row.technician ? 1 : 0;
+	const technicianName = row.technician?.name?.trim() || "Technician";
 	const paymentNeedsReview = row.paymentStatus === "review" || row.paymentStatus === "creating";
 	const refundStatus = row.paymentStatus === "refund_pending" ? "Full refund pending."
 		: row.paymentStatus === "refund_review" ? "Refund needs support review."
@@ -67,6 +73,7 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 						<h2 className="break-words font-bold text-slate-950">{row.serviceName}</h2>
 						<p className="mt-0.5 text-sm font-semibold text-brand-700">₹{paiseToRupees(row.charge)}</p>
 						<p className="mt-2 text-sm text-slate-600">{dateFormat.format(new Date(`${row.date}T00:00:00Z`))} · {bookingSlotLabel(row.hour)} IST</p>
+						<p className="mt-1 break-words text-sm text-slate-600"><strong>Service address:</strong> {formatBookingAddress(row.address)}</p>
 						{row.technician ? (
 							<div className="mt-2 text-sm text-slate-700">
 								<p><strong>Technician:</strong> {technicianName}</p>
@@ -93,7 +100,7 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 			</div>
 			<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
 				<p role="status" className="text-sm font-semibold text-slate-800">
-					{completed ? "Completed." : visitOnly ? "Visit only." : cancelled ? "Cancelled." : confirmed ? "Payment verified — booking confirmed." : ended ? "No technician accepted." : searching ? "Finding a technician…" : paymentExpired
+					{completed ? "Completed." : visitOnly ? "Visit only." : cancelled ? "Cancelled." : inProgress ? "Arrival verified — service in progress." : confirmed ? "Payment verified — booking confirmed." : ended ? "No technician accepted." : searching ? "Finding a technician…" : paymentExpired
 						? refundStatus ? "Booking not confirmed." : "Payment window expired. The slot has been released." : "Technician accepted — payment pending."}
 				</p>
 				{searching && <span className="text-sm tabular-nums text-slate-600">{remaining(row.expiresAt, now)}</span>}
@@ -102,6 +109,9 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 						<span className="text-sm tabular-nums text-slate-600">Slot held for {remaining(row.paymentDeadline, now)}</span>
 						<BookingPaymentButton requestId={row.id} enabled={checkoutEnabled && !paymentNeedsReview} refresh={refresh} notify={notify} />
 					</div>
+				)}
+				{row.paymentStatus === "open" && (
+					<CheckBookingPayment requestId={row.id} refresh={refresh} notify={notify} />
 				)}
 				{(ended || paymentExpired) && (
 					ended && now < retryAt ? <span className="text-sm text-slate-600">Book Again in {remaining(retryAt, now)}</span> : (
@@ -115,7 +125,21 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 					<BookingContactActions requestId={row.id} name={technicianName} phone={row.technician.phone}
 						unread={row.unreadMessages} notify={notify} onRead={() => void refresh().catch(() => {})} />
 				)}
+				{confirmed && !row.arrivedAt && row.paymentStatus === "paid" && (
+					<Button size="sm" variant="outline" onClick={() => setDialog({ kind: "reschedule", date: row.date, hour: row.hour })}>Reschedule</Button>
+				)}
+				{(completed || visitOnly) && row.paymentStatus === "paid" && (
+					row.reviewRating ? <p className="text-sm text-slate-600">Your rating: {row.reviewRating}/5</p> :
+						<Button size="sm" variant="outline" onClick={() => setDialog({ kind: "review" })}>Rate booking</Button>
+				)}
 			</div>
+			{dialog?.kind === "reschedule" && confirmed && !row.arrivedAt && (
+				<RescheduleBookingDialog requestId={row.id} originalDate={dialog.date} originalHour={dialog.hour}
+					refresh={refresh} notify={notify} close={() => setDialog(undefined)} />
+			)}
+			{dialog?.kind === "review" && !row.reviewRating && (
+				<BookingReviewDialog requestId={row.id} serviceId={row.subcategoryId} refresh={refresh} notify={notify} close={() => setDialog(undefined)} />
+			)}
 			{paymentPending && (!checkoutEnabled || paymentNeedsReview) && (
 				<p className="mt-2 text-sm text-slate-700">
 					{paymentNeedsReview ? "Checkout attempt is being checked." : "Razorpay booking payments are not enabled."}
@@ -126,28 +150,29 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 	);
 }
 
-export function CustomerBookingPage({ initialRequests, sent }: { initialRequests: Requests; sent?: boolean }) {
+export function CustomerBookingPage({ initialRequests, sent }: { initialRequests: Requests | null; sent?: boolean }) {
 	const { toast, notify, dismissToast } = useToast();
 	const navigate = useNavigate({ from: "/customer/bookings" });
-	const [requests, setRequests] = useState(initialRequests);
-	const [offset, setOffset] = useState(() => initialRequests.serverNow - Date.now());
-	const [now, setNow] = useState(initialRequests.serverNow);
+	const scope = useAccountScope();
+	const { data: requests, dataUpdatedAt, isError, isFetching, refetch } = useQuery({
+		...customerBookingsQuery(scope ?? "signed-out"),
+		enabled: Boolean(scope),
+		initialData: initialRequests ?? undefined,
+	});
+	const [clock, setNow] = useState(initialRequests?.serverNow);
+	const now = clock ?? requests?.serverNow ?? 0;
 	const [selectedView, setSelectedView] = useState<"current" | "history">();
-	const current = requests.rows.filter((row) => !bookingInHistory(row, now));
-	const history = requests.rows.filter((row) => bookingInHistory(row, now));
+	const current = requests?.rows.filter((row) => !bookingInHistory(row, now)) ?? [];
+	const history = requests?.rows.filter((row) => bookingInHistory(row, now)) ?? [];
 	const view = selectedView ?? (current.length || !history.length ? "current" : "history");
 	const visible = view === "current" ? current : history;
-	const hasCountdown = requests.rows.some((row) =>
+	const hasCountdown = requests?.rows.some((row) =>
 		((row.status === "searching" || row.status === "expired") && now < row.expiresAt + bookingRetryMs)
 		|| (row.status === "accepted" && row.paymentDeadline !== null && now < row.paymentDeadline));
 
 	const refresh = useCallback(async () => {
-		const updated = await getCustomerBookingRequests();
-		setOffset(updated.serverNow - Date.now());
-		setNow(updated.serverNow);
-		setRequests((previous) => previous.serverNow > updated.serverNow ? previous : updated);
-	}, []);
-	useLiveUpdates(bookingTopics, refresh);
+		await refetch();
+	}, [refetch]);
 
 	useEffect(() => {
 		if (sent === undefined) return;
@@ -156,10 +181,13 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 	}, [navigate, notify, sent]);
 
 	useEffect(() => {
+		if (!requests) return;
+		const offset = requests.serverNow - dataUpdatedAt;
+		setNow(Date.now() + offset);
 		if (!hasCountdown) return;
 		const timer = window.setInterval(() => setNow(Date.now() + offset), 1000);
 		return () => window.clearInterval(timer);
-	}, [hasCountdown, offset]);
+	}, [hasCountdown, requests, dataUpdatedAt]);
 
 	return (
 		<div className="bg-slate-50 px-4 py-8 sm:px-6 sm:py-12">
@@ -179,7 +207,12 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 						</button>
 					))}
 				</div>
-				{visible.length ? (
+				{!requests ? (
+					<div className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+						<p role={isError ? "alert" : "status"}>{isError ? "Bookings couldn’t be loaded." : "Loading bookings…"}</p>
+						{isError && <Button size="sm" variant="outline" isLoading={isFetching} onClick={() => void refetch()}>Try again</Button>}
+					</div>
+				) : visible.length ? (
 					<ul className="space-y-3">{visible.map((row) => (
 						<BookingCard key={row.id} row={row} now={now} checkoutEnabled={requests.checkoutEnabled} refresh={refresh} notify={notify} />
 					))}</ul>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatIndiaDateTime } from "#/lib/india-date";
 import { Button } from "#/components/ui/Button";
 import { Modal } from "#/components/ui/Modal";
 import { changeTechnicianControl, getTechnicianControlHistory } from "#/server/features/admin/technician-controls";
@@ -84,6 +85,14 @@ export function TechnicianControls(props: Props) {
 
 export function TechnicianControlHistory({ history }: Pick<Props, "history">) {
 	return <section className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-5"><h2 className="text-lg font-bold">Control history</h2>
-		{history.length ? <ul className="space-y-2 break-words text-sm">{history.map((event) => <li key={event.id}>{event.action.replaceAll("_", " ")} · {new Date(event.createdAt).toLocaleString()} · actor {event.actorId}{event.grantId ? ` · service ${event.grantId}` : ""}{event.reason ? ` · ${event.reason}` : ""}</li>)}</ul> : <p className="text-sm text-slate-600">No control history.</p>}
+		{history.length ? (
+			<ul className="space-y-2 break-words text-sm">
+				{history.map((event) => <li key={event.id}>
+					{event.action.replaceAll("_", " ")} · {formatIndiaDateTime(event.createdAt)} · By {event.actorName?.trim() || "Administrator"}
+					{event.serviceName ? ` · ${event.serviceName}` : ""}
+					{event.reason ? ` · ${event.reason}` : ""}
+				</li>)}
+			</ul>
+		) : <p className="text-sm text-slate-600">No control history.</p>}
 	</section>;
 }

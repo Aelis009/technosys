@@ -571,6 +571,8 @@ export const customerBookingRequests = pgTable("customer_booking_requests", {
 	slotDate: date("slot_date", { mode: "string" }).notNull(),
 	slotHour: smallint("slot_hour").notNull(),
 	status: text("status", { enum: ["searching", "expired", "accepted", "confirmed", "completed", "visit_only", "cancelled"] }).default("searching").notNull(),
+	arrivedAt: timestamp("arrived_at", { withTimezone: true, mode: "date" }),
+	closedAt: timestamp("closed_at", { withTimezone: true, mode: "date" }),
 	expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
 	createdAt: createdAt(),
 }, (table) => [
@@ -630,6 +632,42 @@ export const bookingPayments = pgTable("booking_payments", {
 	) and (${table.providerPaymentId} is null) = (${table.capturedAt} is null)
 	and (${table.providerRefundId} is null or ${table.status} in ('refund_pending', 'refund_review', 'refunded'))
 	and (${table.status} <> 'refunded' or ${table.providerRefundId} is not null)`),
+]);
+
+export const bookingVerificationCodes = pgTable("booking_verification_codes", {
+	requestId: uuid("request_id").notNull().references(() => customerBookingRequests.id, { onDelete: "restrict" }),
+	stage: text("stage", { enum: ["arrival", "completion"] }).notNull(),
+	issueId: uuid("issue_id").notNull(),
+	codeHash: text("code_hash").notNull(),
+	outcome: text("outcome", { enum: ["completed", "visit_only"] }),
+	attempts: smallint("attempts").default(0).notNull(),
+	createdAt: createdAt(),
+	expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+	sentAt: timestamp("sent_at", { withTimezone: true, mode: "date" }),
+}, (table) => [
+	primaryKey({ columns: [table.requestId, table.stage], name: "booking_verification_codes_pk" }),
+	check("booking_verification_codes_stage_check", sql`(${table.stage} = 'arrival' and ${table.outcome} is null) or (${table.stage} = 'completion' and ${table.outcome} is not null and ${table.outcome} in ('completed', 'visit_only'))`),
+	check("booking_verification_codes_attempts_check", sql`${table.attempts} between 0 and 5`),
+]);
+
+export const bookingReschedules = pgTable("booking_reschedules", {
+	id: id(),
+	requestId: uuid("request_id").notNull().references(() => customerBookingRequests.id, { onDelete: "restrict" }),
+	fromDate: date("from_date", { mode: "string" }).notNull(),
+	fromHour: smallint("from_hour").notNull(),
+	toDate: date("to_date", { mode: "string" }).notNull(),
+	toHour: smallint("to_hour").notNull(),
+	createdAt: createdAt(),
+}, (table) => [index("booking_reschedules_request_idx").on(table.requestId, table.createdAt)]);
+
+export const bookingReviews = pgTable("booking_reviews", {
+	requestId: uuid("request_id").primaryKey().references(() => customerBookingRequests.id, { onDelete: "restrict" }),
+	rating: smallint("rating").notNull(),
+	comment: text("comment"),
+	createdAt: createdAt(),
+}, (table) => [
+	check("booking_reviews_rating_check", sql`${table.rating} between 1 and 5`),
+	check("booking_reviews_comment_check", sql`${table.comment} is null or char_length(${table.comment}) between 1 and 1000`),
 ]);
 
 export const bookingChatMessages = pgTable("booking_chat_messages", {

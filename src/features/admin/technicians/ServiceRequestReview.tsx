@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "#/components/ui/Button";
+import { formatIndiaDate, formatIndiaDateTime } from "#/lib/india-date";
 import { getTechnicianServiceHistory, reviewServiceRequest } from "#/server/features/technician/service-requests";
 import { ReviewStatus } from "./ReviewStatus";
 
@@ -21,9 +22,9 @@ function RequestItem({ item, technicianId, refresh, notify }: { item: History[nu
 		finally { setBusy(null); }
 	}
 	return <li id={`service-request-${item.id}`} className="space-y-2 rounded-lg border border-slate-200 p-3">
-		<div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{item.name}</span><ReviewStatus status={item.status} /><span className="text-sm text-slate-600">{new Date(item.createdAt).toLocaleDateString()}</span></div>
+		<div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{item.name}</span><ReviewStatus status={item.status} /><span className="text-sm text-slate-600">{formatIndiaDate(item.createdAt)}</span></div>
 		{item.reason && <p className="text-sm">Reason: {item.reason}</p>}
-		{item.reviewedAt && <p className="text-sm text-slate-600">Reviewed {new Date(item.reviewedAt).toLocaleString()}</p>}
+		{item.reviewedAt && <p className="text-sm text-slate-600">Reviewed {formatIndiaDateTime(item.reviewedAt)}</p>}
 		{item.status === "pending" && <div className="space-y-2">
 			<label className="block text-sm">Rejection reason
 				<textarea value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} disabled={busy !== null} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" />

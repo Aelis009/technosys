@@ -3,7 +3,8 @@ import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { IncomingBookingRequests } from "#/features/technician/IncomingBookingRequests";
 import { getRouteEntry } from "#/server/auth/state";
-import { getTechnicianBookingOffers } from "#/server/features/bookings/technician-offers";
+import { technicianOffersQuery } from "#/features/bookings/booking-queries";
+import { accountScope } from "#/features/live/live-query";
 
 export const Route = createFileRoute("/technician/dashboard")({
 	beforeLoad: ({ context }) => {
@@ -14,10 +15,12 @@ export const Route = createFileRoute("/technician/dashboard")({
 		}
 		return { entry };
 	},
-	loader: ({ context: { entry } }) =>
-		entry.status === "authenticated" && entry.eligible && entry.user.roles.includes("technician")
-			? getTechnicianBookingOffers().catch(() => null)
-			: null,
+	loader: ({ context: { entry, auth, queryClient } }) => {
+		const scope = accountScope(auth);
+		return scope && entry.status === "authenticated" && entry.eligible && entry.user.roles.includes("technician")
+			? queryClient.fetchQuery(technicianOffersQuery(scope)).catch(() => null)
+			: null;
+	},
 	component: TechnicianIncomingRequests,
 });
 

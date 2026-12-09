@@ -3,12 +3,13 @@ import { getServerEnv } from "../../env.ts";
 import { orderIdSchema, paymentIdSchema } from "../subscriptions/model.ts";
 import { gatewayRequest, getGatewayPayment, listGatewayOrderPayments } from "../subscriptions/razorpay.server.ts";
 
-export function getBookingRazorpayConfig() {
+export function getBookingRazorpayConfig(localDevelopment = false) {
 	const env = getServerEnv();
 	const keyId = env.RAZORPAY_KEY_ID?.trim();
 	const secret = env.RAZORPAY_KEY_SECRET?.trim();
 	const webhookSecret = env.RAZORPAY_BOOKING_WEBHOOK_SECRET?.trim();
-	if (!keyId || !/^rzp_test_[A-Za-z0-9]+$/.test(keyId) || !secret || !webhookSecret) return null;
+	const localTest = localDevelopment && env.NODE_ENV === "development";
+	if (!keyId || !/^rzp_test_[A-Za-z0-9]+$/.test(keyId) || !secret || (!webhookSecret && !localTest)) return null;
 	return { keyId, secret, webhookSecret, checkoutEnabled: env.RAZORPAY_BOOKING_CHECKOUT_ENABLED === "1" };
 }
 

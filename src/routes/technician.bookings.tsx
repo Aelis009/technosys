@@ -1,5 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
@@ -7,12 +8,16 @@ import { Button } from "#/components/ui/Button";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { BookingContactActions } from "#/features/bookings/BookingContactActions";
-import { useLiveUpdates } from "#/features/live/LiveUpdates";
+import { formatBookingAddress } from "#/features/bookings/booking-address";
+import { VisitCodeDialog } from "#/features/bookings/VisitCodeDialog";
+import { technicianBookingsQuery } from "#/features/bookings/booking-queries";
+import { accountScope, useAccountScope } from "#/features/live/live-query";
 import { paiseToRupees } from "#/lib/rupees";
 import { getRouteEntry } from "#/server/auth/state";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
 import { technicianBookingView } from "#/server/features/bookings/technician-bookings-model";
-import { getTechnicianBookings } from "#/server/features/bookings/technician-bookings";
+import type { VisitStage } from "#/server/features/bookings/booking-visit-model";
+import type { getTechnicianBookings } from "#/server/features/bookings/technician-bookings";
 
 export const Route = createFileRoute("/technician/bookings")({
 	validateSearch: z.object({ view: technicianBookingView.catch("active").default("active") }),
@@ -25,17 +30,18 @@ export const Route = createFileRoute("/technician/bookings")({
 		return { entry };
 	},
 	loaderDeps: ({ search }) => ({ view: search.view }),
-	loader: ({ context: { entry }, deps: { view } }) =>
-		entry.status === "authenticated" && entry.eligible && entry.user.roles.includes("technician")
-			? getTechnicianBookings({ data: view }).catch(() => null)
-			: null,
+	loader: ({ context: { entry, auth, queryClient }, deps: { view } }) => {
+		const scope = accountScope(auth);
+		return scope && entry.status === "authenticated" && entry.eligible && entry.user.roles.includes("technician")
+			? queryClient.fetchQuery(technicianBookingsQuery(scope, view)).catch(() => null)
+			: null;
+	},
 	component: TechnicianBookingsPage,
 });
 
 type BookingView = z.infer<typeof technicianBookingView>;
 type Rows = Awaited<ReturnType<typeof getTechnicianBookings>>;
 const tabs = { active: "Active Bookings", completed: "Completed Bookings", cancelled: "Cancelled" } as const;
-const bookingTopics = ["booking", "chat", "profile"] as const;
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 
 function TechnicianBookingsPage() {
@@ -64,24 +70,30 @@ function TechnicianBookingsPage() {
 }
 
 function BookingList({ initial, view }: { initial: Rows | null; view: BookingView }) {
-	const [rows, setRows] = useState(initial);
-	const [refreshing, setRefreshing] = useState(false);
+	const [action, setAction] = useState<{ id: string; stage: VisitStage; date: string; hour: number }>();
 	const { toast, notify, dismissToast } = useToast();
-	const refresh = useCallback(async () => { setRows(await getTechnicianBookings({ data: view })); }, [view]);
-
-	useLiveUpdates(bookingTopics, refresh);
+	const scope = useAccountScope();
+	const { data: rows, isError, isFetching, refetch } = useQuery({
+		...technicianBookingsQuery(scope ?? "signed-out", view),
+		enabled: Boolean(scope),
+		initialData: initial ?? undefined,
+	});
+	const visit = action && view === "active" ? rows?.find((row) =>
+		row.id === action.id && row.status === "confirmed" && row.paymentStatus === "paid"
+		&& row.date === action.date && row.hour === action.hour
+		&& (row.arrivedAt ? "completion" : "arrival") === action.stage) : undefined;
+	useEffect(() => {
+		if (action && !visit) setAction(undefined);
+	}, [action, visit]);
 
 	return (
 		<>
 			<Toast message={toast} onDismiss={dismissToast} />
-			{rows === null && (
+			{!rows && !isError && <p role="status">Loading bookings…</p>}
+			{!rows && isError && (
 				<div className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
 					<p role="alert">Bookings couldn’t be loaded.</p>
-					<Button size="sm" variant="outline" isLoading={refreshing} onClick={async () => {
-						setRefreshing(true);
-						try { await refresh(); } catch { notify("error", "Bookings couldn’t be loaded."); }
-						finally { setRefreshing(false); }
-					}}>Try again</Button>
+					<Button size="sm" variant="outline" isLoading={isFetching} onClick={() => void refetch()}>Try again</Button>
 				</div>
 			)}
 			{rows?.length === 0 && (
@@ -93,9 +105,8 @@ function BookingList({ initial, view }: { initial: Rows | null; view: BookingVie
 			{rows && rows.length > 0 && (
 				<ul className="grid gap-3 lg:grid-cols-2">
 					{rows.map((row) => {
-						const name = row.name ?? "Customer";
-						const address = row.address.addressLine.trim() || [row.address.houseNumber, row.address.street].filter(Boolean).join(" ");
-						const fullAddress = [address, row.address.area, row.address.city, row.address.state, row.address.pincode].filter(Boolean).join(", ");
+						const name = row.name?.trim() || "Customer";
+						const fullAddress = formatBookingAddress(row.address);
 						const status = { confirmed: "Confirmed", completed: "Completed", visit_only: "Visit only", cancelled: "Cancelled" } as const;
 						return (
 							<li key={row.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
@@ -105,7 +116,7 @@ function BookingList({ initial, view }: { initial: Rows | null; view: BookingVie
 										<h2 className="break-words font-bold text-slate-950">{row.service}</h2>
 									</div>
 									<span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-										{row.status in status ? status[row.status as keyof typeof status] : row.status}
+										{row.status === "confirmed" && row.arrivedAt ? "In progress" : row.status in status ? status[row.status as keyof typeof status] : row.status}
 									</span>
 								</div>
 								<p className="mt-2 text-sm text-slate-600">{dateFormat.format(new Date(`${row.date}T00:00:00Z`))} · {bookingSlotLabel(row.hour)} IST</p>
@@ -116,12 +127,21 @@ function BookingList({ initial, view }: { initial: Rows | null; view: BookingVie
 									<div><dt className="inline font-semibold">Service address: </dt><dd className="inline break-words">{fullAddress}</dd></div>
 								</dl>
 								<BookingContactActions requestId={row.id} name={name} phone={row.phone} unread={row.unreadMessages}
-									notify={notify} onRead={() => void refresh().catch(() => {})} />
+									notify={notify} onRead={() => void refetch()} />
+								{row.status === "confirmed" && row.paymentStatus === "paid" && (
+									<Button className="mt-3" size="sm" onClick={() => setAction({
+										id: row.id, date: row.date, hour: row.hour, stage: row.arrivedAt ? "completion" : "arrival",
+									})}>
+										{row.arrivedAt ? "Verify completion" : "Verify arrival"}
+									</Button>
+								)}
 							</li>
 						);
 					})}
 				</ul>
 			)}
+			{visit && action && <VisitCodeDialog requestId={visit.id} stage={action.stage}
+				close={() => setAction(undefined)} refresh={() => void refetch()} notify={notify} />}
 		</>
 	);
 }

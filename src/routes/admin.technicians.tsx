@@ -1,12 +1,13 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Pagination } from "#/components/ui/Pagination";
 import { getRouteEntry } from "#/server/auth/state";
-import {
-	getTechnicianRequests,
-	listSchema,
-} from "#/server/features/admin/technicians";
+import { adminTechniciansQuery } from "#/features/admin/admin-queries";
+import { accountScope, useAccountScope } from "#/features/live/live-query";
+import { formatIndiaDate } from "#/lib/india-date";
+import { listSchema } from "#/server/features/admin/technicians";
 
 export const Route = createFileRoute("/admin/technicians")({
 	validateSearch: (search) => listSchema.parse(search),
@@ -16,18 +17,25 @@ export const Route = createFileRoute("/admin/technicians")({
 		return { entry };
 	},
 	loaderDeps: ({ search }) => search,
-	loader: ({ context, deps }) =>
-		context.entry.status === "authenticated" &&
-		context.entry.user.roles.includes("admin")
-			? getTechnicianRequests({ data: deps })
-			: null,
+	loader: ({ context, deps }) => {
+		const scope = accountScope(context.auth);
+		return scope && context.entry.status === "authenticated" && context.entry.user.roles.includes("admin")
+			? context.queryClient.fetchQuery(adminTechniciansQuery(scope, deps))
+			: null;
+	},
 	component: TechnicianRequests,
 });
 
 function TechnicianRequests() {
 	const { entry } = Route.useRouteContext();
-	const data = Route.useLoaderData();
+	const initial = Route.useLoaderData();
 	const search = Route.useSearch();
+	const scope = useAccountScope();
+	const { data } = useQuery({
+		...adminTechniciansQuery(scope ?? "signed-out", search),
+		initialData: initial ?? undefined,
+		enabled: Boolean(scope && entry.status === "authenticated" && entry.user.roles.includes("admin")),
+	});
 	const navigate = useNavigate({ from: "/admin/technicians" });
 	if (
 		entry.status !== "authenticated" ||
@@ -163,7 +171,7 @@ function TechnicianRequests() {
 								</td>
 								<td className="px-4 py-3 capitalize">{row.status} · {row.activeStatus}</td>
 								<td className="px-4 py-3">
-									{new Date(row.createdAt).toLocaleDateString()}
+									{formatIndiaDate(row.createdAt)}
 								</td>
 								<td className="px-4 py-3">
 									<a

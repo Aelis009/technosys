@@ -14,6 +14,13 @@ async function customerContext() {
 	return { db, customerId: user.id };
 }
 
+async function bookingCheckoutConfig() {
+	const { getRequest } = await import("@tanstack/react-start/server");
+	const host = new URL(getRequest().url).hostname;
+	const { getBookingRazorpayConfig } = await import("./booking-razorpay.server.ts");
+	return getBookingRazorpayConfig(["localhost", "127.0.0.1", "[::1]"].includes(host));
+}
+
 export const getCustomerBookingOptions = createServerFn({ method: "GET" }).handler(async () => {
 	const { db, customerId } = await customerContext();
 	const { customerBookingOptions } = await import("./customer-requests.server.ts");
@@ -37,8 +44,7 @@ export const getBookingAvailableHours = createServerFn({ method: "GET" })
 export const getCustomerBookingRequests = createServerFn({ method: "GET" }).handler(async () => {
 	const { db, customerId } = await customerContext();
 	const { listCustomerBookingRequests } = await import("./customer-requests.server.ts");
-	const { getBookingRazorpayConfig } = await import("./booking-razorpay.server.ts");
-	return { ...await listCustomerBookingRequests(db, customerId), checkoutEnabled: getBookingRazorpayConfig()?.checkoutEnabled ?? false };
+	return { ...await listCustomerBookingRequests(db, customerId), checkoutEnabled: (await bookingCheckoutConfig())?.checkoutEnabled ?? false };
 });
 
 export const sendBookingRequest = createServerFn({ method: "POST" })
@@ -53,8 +59,8 @@ const checkoutRequest = z.strictObject({ requestId: z.guid().toLowerCase() });
 export const startCustomerBookingCheckout = createServerFn({ method: "POST" })
 	.middleware([csrfMiddleware]).validator(checkoutRequest).handler(async ({ data }) => {
 		const { db, customerId } = await customerContext();
-		const { bookingRazorpay, getBookingRazorpayConfig } = await import("./booking-razorpay.server.ts");
-		const config = getBookingRazorpayConfig();
+		const { bookingRazorpay } = await import("./booking-razorpay.server.ts");
+		const config = await bookingCheckoutConfig();
 		if (!config?.checkoutEnabled) return { ok: false as const, reason: "disabled" as const };
 		const { beginBookingCheckout } = await import("./booking-payments.server.ts");
 		return beginBookingCheckout(db, bookingRazorpay(config), customerId, data.requestId);
@@ -63,12 +69,22 @@ export const startCustomerBookingCheckout = createServerFn({ method: "POST" })
 export const verifyCustomerBookingCheckout = createServerFn({ method: "POST" })
 	.middleware([csrfMiddleware]).validator(checkoutProofInput.extend(checkoutRequest.shape)).handler(async ({ data }) => {
 		const { db, customerId } = await customerContext();
-		const { bookingRazorpay, getBookingRazorpayConfig } = await import("./booking-razorpay.server.ts");
-		const config = getBookingRazorpayConfig();
+		const { bookingRazorpay } = await import("./booking-razorpay.server.ts");
+		const config = await bookingCheckoutConfig();
 		if (!config) return "awaiting_capture" as const;
 		const { verifyBookingPayment } = await import("./booking-payments.server.ts");
 		return verifyBookingPayment(db, bookingRazorpay(config), {
 			orderId: data.orderId, paymentId: data.paymentId,
 			checkout: { customerId, requestId: data.requestId, signature: data.signature, keySecret: config.secret },
 		});
+	});
+
+export const checkCustomerBookingPayment = createServerFn({ method: "POST" })
+	.middleware([csrfMiddleware]).validator(checkoutRequest).handler(async ({ data }) => {
+		const { db, customerId } = await customerContext();
+		const config = await bookingCheckoutConfig();
+		if (!config) return "unknown" as const;
+		const { bookingRazorpay } = await import("./booking-razorpay.server.ts");
+		const { checkOwnedBookingPayment } = await import("./booking-payments.server.ts");
+		return checkOwnedBookingPayment(db, bookingRazorpay(config), customerId, data.requestId);
 	});

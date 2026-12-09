@@ -1,19 +1,16 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useEffectEvent, useRef } from "react";
 import { isLiveTopic, type LiveTopic } from "#/lib/live-topics";
-import type { AuthState } from "#/server/auth/state";
+import { getAuthState, type AuthState } from "#/server/auth/state";
+import { connectLiveEvents } from "./event-stream";
+import { accountScope, refreshLiveQueries } from "./live-query";
 
-type Signal = LiveTopic | "sync";
+type Signal = LiveTopic | "sync" | "fallback";
 type Handler = (changes: ReadonlySet<Signal>) => void;
 type Subscribe = (handler: Handler) => () => void;
 const LiveUpdatesContext = createContext<Subscribe | null>(null);
 const sessionTopics = ["session"] as const;
-const staffTopics: readonly LiveTopic[] = ["catalog", "profile", "wallet", "admin"];
-const staffDataRoutes = new Set([
-	"/admin/categories", "/admin/categories_/subcategories", "/admin/customers", "/admin/dashboard",
-	"/admin/subscriptions", "/admin/technicians", "/admin/technicians_/service-requests",
-	"/admin/technicians_/$technicianId", "/technician/profile", "/technician/status", "/technician/subscription",
-]);
 
 export function useLiveUpdates(topics: readonly LiveTopic[], refresh: () => unknown, sync = true) {
 	const subscribe = useContext(LiveUpdatesContext);
@@ -36,28 +33,34 @@ export function useLiveUpdates(topics: readonly LiveTopic[], refresh: () => unkn
 			}
 		}
 		const unsubscribe = subscribe((changes) => {
-			if ((sync && changes.has("sync")) || topics.some((topic) => changes.has(topic))) void revalidate();
+			if ((sync && (changes.has("sync") || changes.has("fallback"))) || topics.some((topic) => changes.has(topic))) {
+				void revalidate();
+			}
 		});
 		return () => { active = false; unsubscribe(); };
 	}, [subscribe, topics, sync]);
 }
 
-function RefreshStaffData() {
+function RecheckSession() {
 	const router = useRouter();
-	useLiveUpdates(sessionTopics, () => router.invalidate(), false);
-	useLiveUpdates(staffTopics, () => {
-		const routeId = router.state.matches.at(-1)?.routeId;
-		if (routeId && staffDataRoutes.has(routeId)) {
-			return router.invalidate({ filter: (match) => match.routeId === routeId });
+	const client = useQueryClient();
+	useLiveUpdates(sessionTopics, async () => {
+		const previous = router.state.matches[0]?.context.auth as AuthState | undefined;
+		if (!previous) return;
+		const latest = await getAuthState();
+		if (latest.status !== "unavailable" && accountScope(previous) !== accountScope(latest)) {
+			client.removeQueries({ queryKey: ["account"] });
+			await router.invalidate();
 		}
-	});
+	}, false);
 	return null;
 }
 
 export function LiveUpdates({ children }: { children: ReactNode }) {
+	const queryClient = useQueryClient();
 	const session = useRouterState({ select: (state) => {
 		const auth = state.matches[0]?.context.auth as AuthState | undefined;
-		return auth?.status === "authenticated" ? `${auth.user.id}:${auth.user.roles.join(",")}` : "public";
+		return auth ? accountScope(auth) : null;
 	} });
 	const listeners = useRef(new Set<Handler>());
 	const subscribe = useCallback<Subscribe>((handler) => {
@@ -66,6 +69,9 @@ export function LiveUpdates({ children }: { children: ReactNode }) {
 	}, []);
 
 	useEffect(() => {
+		queryClient.removeQueries({
+			predicate: ({ queryKey }) => queryKey[0] === "account" && queryKey[1] !== session,
+		});
 		const changes = new Set<Signal>();
 		let scheduled: number | undefined;
 		let connected = false;
@@ -76,33 +82,35 @@ export function LiveUpdates({ children }: { children: ReactNode }) {
 				scheduled = undefined;
 				const update = new Set(changes);
 				changes.clear();
+				void refreshLiveQueries(
+					queryClient, new Set([...update].filter(isLiveTopic)), update.has("sync"), update.has("fallback"),
+				);
 				for (const notify of listeners.current) notify(update);
 			}, 75);
 		}
-		const source = typeof EventSource === "undefined" ? null : new EventSource("/api/events");
-		source?.addEventListener("sync", () => { connected = true; queue("sync"); });
-		source?.addEventListener("update", (event: MessageEvent) => {
-			if (isLiveTopic(event.data)) queue(event.data);
+		const disconnect = connectLiveEvents({
+			ready: () => { connected = true; queue("sync"); },
+			update: queue,
+			disconnected: () => { connected = false; },
 		});
-		source?.addEventListener("error", () => { connected = false; });
 		const fallback = window.setInterval(() => {
-			if (!connected && document.visibilityState !== "hidden") queue("sync");
+			if (!connected && document.visibilityState !== "hidden") queue("fallback");
 		}, 3000);
 		function onVisible() {
-			if (document.visibilityState === "visible" && !connected) queue("sync");
+			if (document.visibilityState === "visible" && !connected) queue("fallback");
 		}
 		document.addEventListener("visibilitychange", onVisible);
 		return () => {
-			source?.close();
+			disconnect();
 			window.clearInterval(fallback);
 			if (scheduled !== undefined) window.clearTimeout(scheduled);
 			document.removeEventListener("visibilitychange", onVisible);
 		};
-	}, [session]);
+	}, [queryClient, session]);
 
 	return (
 		<LiveUpdatesContext.Provider value={subscribe}>
-			<RefreshStaffData />
+			<RecheckSession />
 			{children}
 		</LiveUpdatesContext.Provider>
 	);

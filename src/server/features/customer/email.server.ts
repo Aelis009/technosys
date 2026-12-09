@@ -1,9 +1,8 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
-import { createTransport } from "nodemailer";
 import type { db as appDb } from "../../../db/index.ts";
 import { otpVerifications, users } from "../../../db/schema.ts";
-import { getServerEnv } from "../../env.ts";
+import { serviceEmailSender } from "../../email.server.ts";
 
 type Database = Omit<typeof appDb, "$client">;
 const purpose = "customer_invoice_email";
@@ -19,22 +18,9 @@ function equalHash(a: string, b: string) {
 }
 
 export function invoiceEmailSender() {
-	const env = getServerEnv();
-	const port = Number(env.SMTP_PORT ?? "587");
-	if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS || !env.EMAIL_FROM || !Number.isInteger(port) || port < 1 || port > 65535)
-		throw new Error("Email verification is currently unavailable.");
-	const transport = createTransport({
-		host: env.SMTP_HOST, port, secure: port === 465, requireTLS: port !== 465,
-		auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }, dnsTimeout: 4000,
-		connectionTimeout: 4000, greetingTimeout: 4000, socketTimeout: 4000,
-		disableFileAccess: true, disableUrlAccess: true,
-	});
-	return async (email: string, code: string) => {
-		const result = await transport.sendMail({ from: env.EMAIL_FROM, to: email,
-			subject: "Technosys invoice email verification",
-			text: `Your Technosys email verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.` });
-		if (!result.accepted.length) throw new Error("Email was not accepted.");
-	};
+	const send = serviceEmailSender();
+	return (email: string, code: string) => send(email, "Technosys invoice email verification",
+		`Your Technosys email verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`);
 }
 
 export async function requestInvoiceEmailChallenge(database: Database, owner: string, email: string,

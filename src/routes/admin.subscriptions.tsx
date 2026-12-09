@@ -1,4 +1,5 @@
-import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import {
 	CircleCheckBig,
 	CirclePause,
@@ -24,10 +25,11 @@ import {
 	Toast,
 } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
+import { adminPackagesQuery } from "#/features/admin/admin-queries";
+import { accountScope, useAccountScope } from "#/features/live/live-query";
 import { getRouteEntry } from "#/server/auth/state";
 import {
 	changeAdminPackageStatus,
-	getAdminPackages,
 	saveAdminPackage,
 } from "#/server/features/subscriptions/functions";
 import {
@@ -45,10 +47,12 @@ export const Route = createFileRoute("/admin/subscriptions")({
 		return { entry };
 	},
 	loaderDeps: ({ search }) => search,
-	loader: ({ context: { entry }, deps }) =>
-		entry.status === "authenticated" && entry.user.roles.includes("admin")
-			? getAdminPackages({ data: deps }).catch(() => null)
-			: null,
+	loader: ({ context: { auth, entry, queryClient }, deps }) => {
+		const scope = accountScope(auth);
+		return scope && entry.status === "authenticated" && entry.user.roles.includes("admin")
+			? queryClient.fetchQuery(adminPackagesQuery(scope, deps)).catch(() => null)
+			: null;
+	},
 	component: AdminSubscriptions,
 });
 
@@ -99,10 +103,15 @@ const coinAmount = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
 function AdminSubscriptions() {
 	const { entry } = Route.useRouteContext();
-	const list = Route.useLoaderData();
+	const initial = Route.useLoaderData();
 	const navigate = Route.useNavigate();
 	const search = Route.useSearch();
-	const router = useRouter();
+	const scope = useAccountScope();
+	const { data: list, refetch } = useQuery({
+		...adminPackagesQuery(scope ?? "signed-out", search),
+		initialData: initial ?? undefined,
+		enabled: Boolean(scope && entry.status === "authenticated" && entry.user.roles.includes("admin")),
+	});
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [busyRows, setBusyRows] = useState<Set<string>>(() => new Set());
@@ -178,7 +187,7 @@ function AdminSubscriptions() {
 			}
 			setDraft(null);
 			notify("success", draft.id ? "Package updated." : "Package added.");
-			await router.invalidate().catch(() => notify("error", "Package saved, but the list could not be refreshed. Reload the page."));
+			await refetch();
 		} catch {
 			notify("error", "Could not save the package. Try again.");
 		} finally {
@@ -201,7 +210,7 @@ function AdminSubscriptions() {
 					? "Package deactivated for new purchases."
 					: "Package activated.",
 			);
-			await router.invalidate().catch(() => notify("error", "Status updated, but the list could not be refreshed. Reload the page."));
+			await refetch();
 		} catch {
 			notify(
 				"error",

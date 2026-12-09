@@ -34,6 +34,8 @@ Keep credentials in `.env.local` or deployment environment settings; do not comm
 
 Apply `npm run db:migrate` to install the live-update triggers. Open pages receive change notifications through `/api/events` and refetch the current data. PostgreSQL `LISTEN` needs a connection that forwards asynchronous notifications. If your pooler does not forward them, set `REALTIME_DATABASE_URL` to a direct PostgreSQL connection to the same database. Configure any reverse proxy to stream `/api/events` without buffering. While notifications are unavailable, visible pages refresh their data about every three seconds.
 
+To make a new screen live, use `liveQuery()` from `src/features/live/live-query.ts` with a resource key, its data-change topics, and its existing server function. Include the authenticated account scope and any search or filter inputs in private query keys, and pass the query's abort signal to the server function. Screens using the same query key share the cached data. On a notification, the live provider invalidates matching queries instead of reloading routes. Keep form drafts in component state and display loading or failure states only when there is no cached result. The SSE implementation is isolated in `src/features/live/event-stream.ts`; a future transport can use the same `ready`, `update`, and `disconnected` callbacks.
+
 Production SMS OTPs use [Twilio Verify](https://www.twilio.com/docs/verify). Set
 `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` (the `VA…`
 SID under **Identity → Verify → Services**, not a `VE…` ID from a test
@@ -68,6 +70,10 @@ Apply the Drizzle migrations with `npm run db:migrate`. For coin purchases, set 
 ### Booking Service Charge — Razorpay Test Mode
 
 Booking checkout uses the same Test Mode API keys, with its own webhook. Register `payment.captured` at `https://<your-public-test-host>/api/razorpay/booking-webhook` using a separate `RAZORPAY_BOOKING_WEBHOOK_SECRET`. Keep Test Mode automatic capture enabled. Configure a recurring job (once a minute) to run `npm run bookings:reconcile` with the same environment before setting `RAZORPAY_BOOKING_CHECKOUT_ENABLED=1`. The start flag defaults to `0`; turning it off stops new checkout starts but leaves verification and reconciliation active for existing payments.
+
+On a local development URL (`localhost`, `127.0.0.1`, or `[::1]`), set `RAZORPAY_BOOKING_CHECKOUT_ENABLED=1` in `.env.local` and start the dev server. Test Mode checkout can run locally without a webhook secret. The signed callback and **Check payment** still verify capture against Razorpay. Use reconciliation to recover missed callbacks and process late-payment refunds; the local checkout exception does not enable the webhook route without its secret.
+
+After a verified booking payment, the customer can reschedule to an available slot with the same technician before arrival is verified. The technician starts each verification from **Bookings → Active Bookings**. The arrival and completion codes are emailed separately to the customer’s verified address using the existing SMTP settings. The completion email identifies whether the technician selected **Service completed** or **Visit only**. When the booking closes, the customer can leave one rating and optional comment from **My Bookings → History**.
 
 The job checks bound orders even if the customer leaves checkout and retries full refunds for expired or unfulfillable bookings. A booking only confirms if capture can be verified within the live reservation; later verification queues a refund. If order creation times out, the attempt is held for review without opening a second order. Check the Razorpay dashboard using the receipt `booking_` followed by the request UUID without hyphens. Review `booking_payments` rows in `review` or `refund_review`; don't reset or re-submit them without reconciling Razorpay’s records.
 

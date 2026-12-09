@@ -2,7 +2,8 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { CustomerBookingPage } from "#/features/customer/CustomerBookingPage";
-import { getCustomerBookingRequests } from "#/server/features/bookings/customer-requests";
+import { customerBookingsQuery } from "#/features/bookings/booking-queries";
+import { accountScope } from "#/features/live/live-query";
 
 export const Route = createFileRoute("/customer/bookings")({
 	validateSearch: z.object({ sent: z.boolean().optional().catch(undefined) }),
@@ -12,9 +13,12 @@ export const Route = createFileRoute("/customer/bookings")({
 			&& !auth.user.roles.includes("admin") && !auth.user.roles.includes("technician");
 		return { isCustomer };
 	},
-	loader: ({ context: { isCustomer } }) => isCustomer
-		? getCustomerBookingRequests().catch(() => null)
-		: null,
+	loader: ({ context }) => {
+		const scope = accountScope(context.auth);
+		return context.isCustomer && scope
+			? context.queryClient.fetchQuery(customerBookingsQuery(scope)).catch(() => null)
+			: null;
+	},
 	component: BookingRoute,
 });
 
@@ -24,9 +28,9 @@ function BookingRoute() {
 	const { sent } = Route.useSearch();
 	return (
 		<PublicLayout>
-			{data ? <CustomerBookingPage initialRequests={data} sent={sent} /> : (
+			{isCustomer ? <CustomerBookingPage initialRequests={data} sent={sent} /> : (
 				<p role="alert" className="mx-auto max-w-5xl px-4 py-10">
-					{isCustomer ? "My Bookings is temporarily unavailable. Reload the page to try again." : "This page is only available to customer accounts."}
+					This page is only available to customer accounts.
 				</p>
 			)}
 		</PublicLayout>

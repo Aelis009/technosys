@@ -1,4 +1,5 @@
-import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
@@ -6,6 +7,7 @@ import { Button } from "#/components/ui/Button";
 import { Pagination } from "#/components/ui/Pagination";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
+import { accountScope, liveQuery, useAccountScope } from "#/features/live/live-query";
 import { PackageStats } from "#/features/subscriptions/PackageStats";
 import { loadRazorpayCheckout } from "#/features/subscriptions/razorpayCheckout";
 import { getRouteEntry } from "#/server/auth/state";
@@ -35,12 +37,12 @@ export const Route = createFileRoute("/technician/subscription")({
 		return { entry };
 	},
 	loaderDeps: ({ search }) => search,
-	loader: ({ context: { entry }, deps }) =>
-		entry.status === "authenticated" &&
-		entry.user.roles.includes("technician") &&
-		entry.eligible
-			? getTechnicianSubscriptions({ data: deps }).catch(() => null)
-			: null,
+	loader: ({ context: { entry, auth, queryClient }, deps }) => {
+		const scope = accountScope(auth);
+		return scope && entry.status === "authenticated" && entry.user.roles.includes("technician") && entry.eligible
+			? queryClient.fetchQuery(technicianSubscriptionsQuery(scope, deps)).catch(() => null)
+			: null;
+	},
 	component: TechnicianSubscriptions,
 });
 
@@ -50,12 +52,20 @@ const purchaseDate = new Intl.DateTimeFormat("en-IN", {
 	timeZone: "Asia/Kolkata",
 });
 const planColors = ["bg-blue-700", "bg-violet-700", "bg-fuchsia-700"];
+const technicianSubscriptionsQuery = (scope: string, data: ReturnType<typeof historySearch.parse>) =>
+	liveQuery(scope, ["technician-subscriptions", data], ["wallet"], ({ signal }) => getTechnicianSubscriptions({ data, signal }));
 
 function TechnicianSubscriptions() {
 	const { entry } = Route.useRouteContext();
-	const data = Route.useLoaderData();
+	const initial = Route.useLoaderData();
+	const search = Route.useSearch();
+	const scope = useAccountScope();
+	const { data, refetch } = useQuery({
+		...technicianSubscriptionsQuery(scope ?? "signed-out", search),
+		initialData: initial ?? undefined,
+		enabled: Boolean(scope && entry.status === "authenticated" && entry.user.roles.includes("technician") && entry.eligible),
+	});
 	const navigate = Route.useNavigate();
-	const router = useRouter();
 	const [busy, setBusy] = useState<string | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 	const [checking, setChecking] = useState<Partial<Record<string, boolean>>>({});
@@ -99,7 +109,7 @@ function TechnicianSubscriptions() {
 							setNotice(
 								"Checkout closed. Check Purchase History for the payment status.",
 							);
-							void router.invalidate().catch(() => {});
+							void refetch();
 						}
 					},
 				},
@@ -115,7 +125,7 @@ function TechnicianSubscriptions() {
 						});
 						if (ok) notify("success", "Payment confirmed. Coins added to your wallet.");
 						else setNotice("Payment is not confirmed yet. Use Check payment in Purchase History before trying again.");
-						await router.invalidate();
+						await refetch();
 					} catch {
 						notify("error", "Could not refresh the payment status. Use Check payment in Purchase History.");
 					} finally {
@@ -137,7 +147,7 @@ function TechnicianSubscriptions() {
 			const result = await checkSubscriptionPurchase({ data: { purchaseId } });
 			if (result === "paid") {
 				notify("success", "Payment confirmed. Coins added to your wallet.");
-				await router.invalidate();
+				await refetch();
 			} else if (result === "pending") {
 				setNotice("Razorpay hasn’t confirmed a captured payment for this purchase yet.");
 			} else {
@@ -243,8 +253,7 @@ function TechnicianSubscriptions() {
 								isLoading={refreshing}
 								onClick={() => {
 									setRefreshing(true);
-									void router
-										.invalidate()
+									void refetch({ throwOnError: true })
 										.catch(() => notify("error", "Could not refresh purchase history."))
 										.finally(() => setRefreshing(false));
 								}}

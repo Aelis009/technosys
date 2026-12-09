@@ -1,5 +1,5 @@
-import { useRouteContext } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { useLiveAccount } from "#/features/live/account-query";
 import { AdminPendingReviews } from "./AdminPendingReviews";
 import { DashboardShell } from "./DashboardShell";
 import { getAdminNavItems, type LayoutUser } from "./navigation";
@@ -21,7 +21,7 @@ export function AdminLayout({
 	pageActions,
 	children,
 }: AdminLayoutProps) {
-	const { auth } = useRouteContext({ from: "__root__" });
+	const auth = useLiveAccount();
 	return (
 		<DashboardShell
 			homeTo="/admin/dashboard"

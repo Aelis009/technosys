@@ -1,16 +1,17 @@
+import { useQuery } from "@tanstack/react-query";
 import { ClipboardList } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
-import { useLiveUpdates } from "#/features/live/LiveUpdates";
+import { technicianOffersQuery } from "#/features/bookings/booking-queries";
+import { useAccountScope } from "#/features/live/live-query";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
-import { getTechnicianBookingOffers, respondToBookingOffer } from "#/server/features/bookings/technician-offers";
+import { type getTechnicianBookingOffers, respondToBookingOffer } from "#/server/features/bookings/technician-offers";
 
 type Dashboard = Awaited<ReturnType<typeof getTechnicianBookingOffers>>;
 type Offer = Dashboard["incoming"][number];
 type Action = "accept" | "decline";
-const offerTopics = ["booking", "wallet", "catalog", "availability", "profile"] as const;
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 const messages = {
 	accepted: ["success", "Request accepted. Slot and coins reserved while the customer pays."],
@@ -40,22 +41,17 @@ function OfferDetails({ offer }: { offer: Offer }) {
 
 export function IncomingBookingRequests({ initial }: { initial: Dashboard | null }) {
 	const { toast, notify, dismissToast } = useToast();
-	const [data, setData] = useState(initial);
-	const [clock, setClock] = useState(() => ({
-		now: initial?.serverNow ?? Date.now(),
-		offset: initial ? initial.serverNow - Date.now() : 0,
-	}));
-	const [refreshing, setRefreshing] = useState(false);
-	const [loadError, setLoadError] = useState(!initial);
+	const scope = useAccountScope();
+	const { data, dataUpdatedAt, isError, isFetching, refetch } = useQuery({
+		...technicianOffersQuery(scope ?? "signed-out"),
+		enabled: Boolean(scope),
+		initialData: initial ?? undefined,
+	});
+	const [clock, setNow] = useState(initial?.serverNow);
+	const now = clock ?? data?.serverNow ?? 0;
+	const offset = data ? data.serverNow - dataUpdatedAt : 0;
 	const [actions, setActions] = useState<Partial<Record<string, Action>>>({});
-	const refresh = useCallback(async () => {
-		const next = await getTechnicianBookingOffers();
-		setData((previous) => !previous || next.serverNow >= previous.serverNow ? next : previous);
-		setClock({ now: next.serverNow, offset: next.serverNow - Date.now() });
-		setLoadError(false);
-	}, []);
-
-	useLiveUpdates(offerTopics, refresh);
+	const refresh = useCallback(() => refetch(), [refetch]);
 
 	const nextPaymentDeadline = data?.waiting.reduce(
 		(next, row) => Math.min(next, row.deadline), Infinity,
@@ -63,17 +59,18 @@ export function IncomingBookingRequests({ initial }: { initial: Dashboard | null
 	useEffect(() => {
 		if (!Number.isFinite(nextPaymentDeadline)) return;
 		const timer = window.setTimeout(() => {
-			void refresh().catch(() => setLoadError(true));
-		}, Math.max(0, nextPaymentDeadline - clock.offset - Date.now()) + 100);
+			void refresh();
+		}, Math.max(0, nextPaymentDeadline - offset - Date.now()) + 100);
 		return () => window.clearTimeout(timer);
-	}, [nextPaymentDeadline, clock.offset, refresh]);
+	}, [nextPaymentDeadline, offset, refresh]);
 
 	const ticking = Boolean(data?.incoming.length || data?.waiting.length);
 	useEffect(() => {
 		if (!ticking) return;
-		const timer = window.setInterval(() => setClock((current) => ({ ...current, now: Date.now() + current.offset })), 1000);
+		setNow(Date.now() + offset);
+		const timer = window.setInterval(() => setNow(Date.now() + offset), 1000);
 		return () => window.clearInterval(timer);
-	}, [ticking]);
+	}, [ticking, offset]);
 
 	async function respond(requestId: string, action: Action) {
 		if (actions[requestId]) return;
@@ -82,7 +79,7 @@ export function IncomingBookingRequests({ initial }: { initial: Dashboard | null
 			const result = await respondToBookingOffer({ data: { requestId, action } });
 			const [tone, message] = messages[result];
 			notify(tone, message);
-			await refresh().catch(() => setLoadError(true));
+			await refresh();
 		} catch {
 			notify("error", "Your response couldn’t be saved. Try again.");
 		} finally {
@@ -94,8 +91,8 @@ export function IncomingBookingRequests({ initial }: { initial: Dashboard | null
 		}
 	}
 
-	const incoming = data?.incoming.filter((row) => row.deadline > clock.now) ?? [];
-	const waiting = data?.waiting.filter((row) => row.deadline > clock.now) ?? [];
+	const incoming = data?.incoming.filter((row) => row.deadline > now) ?? [];
+	const waiting = data?.waiting.filter((row) => row.deadline > now) ?? [];
 	return (
 		<div className="space-y-5">
 			<Toast message={toast} onDismiss={dismissToast} />
@@ -105,14 +102,10 @@ export function IncomingBookingRequests({ initial }: { initial: Dashboard | null
 					<p><strong className="text-slate-950">{data.reserved}</strong> reserved coins</p>
 				</div>
 			)}
-			{loadError && (
+			{!data && isError && (
 				<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
 					<p role="alert">Incoming requests couldn’t be refreshed.</p>
-					<Button variant="outline" size="sm" isLoading={refreshing} onClick={async () => {
-						setRefreshing(true);
-						try { await refresh(); } catch { notify("error", "Unable to load incoming requests."); }
-						finally { setRefreshing(false); }
-					}}>Try again</Button>
+					<Button variant="outline" size="sm" isLoading={isFetching} onClick={() => void refresh()}>Try again</Button>
 				</div>
 			)}
 			{waiting.length > 0 && (
@@ -122,20 +115,21 @@ export function IncomingBookingRequests({ initial }: { initial: Dashboard | null
 						{waiting.map((offer) => (
 							<li key={offer.id} className="rounded-xl border border-amber-200 bg-amber-50 p-4">
 								<OfferDetails offer={offer} />
-								<p className="mt-3 text-sm font-semibold text-amber-900">Slot and coins held for {countdown(offer.deadline, clock.now)}</p>
+								<p className="mt-3 text-sm font-semibold text-amber-900">Slot and coins held for {countdown(offer.deadline, now)}</p>
 								<p className="mt-1 text-sm text-slate-700">Wait for payment confirmation before travelling. Customer details remain private.</p>
 							</li>
 						))}
 					</ul>
 				</section>
 			)}
+			{!data && !isError && <p role="status">Loading incoming requests…</p>}
 			{incoming.length ? (
 				<ul aria-label="New requests" className="space-y-3">
 					{incoming.map((offer) => (
 						<li key={offer.id} className="rounded-xl border border-slate-200 bg-white p-4">
 							<div className="flex flex-wrap items-start justify-between gap-3">
 								<OfferDetails offer={offer} />
-								<p className="text-sm font-semibold tabular-nums text-slate-600">{countdown(offer.deadline, clock.now)} left</p>
+								<p className="text-sm font-semibold tabular-nums text-slate-600">{countdown(offer.deadline, now)} left</p>
 							</div>
 							<div className="mt-4 flex flex-wrap gap-2">
 								<Button size="sm" disabled={Boolean(actions[offer.id])} isLoading={actions[offer.id] === "accept"}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { loadRazorpayCheckout } from "#/features/subscriptions/razorpayCheckout";
-import { startCustomerBookingCheckout, verifyCustomerBookingCheckout } from "#/server/features/bookings/customer-requests";
+import { checkCustomerBookingPayment, startCustomerBookingCheckout, verifyCustomerBookingCheckout } from "#/server/features/bookings/customer-requests";
 
 type Notify = (tone: "success" | "error", text: string) => void;
 const messages = {
@@ -72,4 +72,28 @@ export function BookingPaymentButton({ requestId, enabled, refresh, notify }: {
 	}
 
 	return <Button size="sm" isLoading={busy} disabled={!enabled} onClick={() => void openCheckout()}>Make Payment</Button>;
+}
+
+export function CheckBookingPayment({ requestId, refresh, notify }: {
+	requestId: string; refresh: () => Promise<void>; notify: Notify;
+}) {
+	const [checking, setChecking] = useState(false);
+	async function check() {
+		setChecking(true);
+		try {
+			const result = await checkCustomerBookingPayment({ data: { requestId } });
+			if (result === "paid") notify("success", "Payment verified. Your booking is confirmed.");
+			else if (result === "refund_pending" || result === "refund_review" || result === "refunded") {
+				notify("error", "The booking wasn’t confirmed. Check the refund status in My Bookings.");
+			} else {
+				notify("error", "Razorpay hasn’t confirmed a captured payment for this booking yet.");
+			}
+			await refresh();
+		} catch {
+			notify("error", "Couldn’t check the payment. Try again.");
+		} finally {
+			setChecking(false);
+		}
+	}
+	return <Button size="sm" variant="outline" isLoading={checking} onClick={() => void check()}>Check payment</Button>;
 }

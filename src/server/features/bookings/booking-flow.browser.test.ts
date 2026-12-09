@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { registerHooks } from "node:module";
 import { resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -45,6 +46,10 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 		RAZORPAY_WEBHOOK_SECRET: "",
 		RAZORPAY_BOOKING_WEBHOOK_SECRET: webhookSecret,
 		RAZORPAY_BOOKING_CHECKOUT_ENABLED: "1",
+		SMTP_HOST: "fixture.invalid",
+		SMTP_USER: "fixture",
+		SMTP_PASS: "fixture",
+		EMAIL_FROM: "mailer@example.invalid",
 	})) {
 		const previous = process.env[key];
 		process.env[key] = value;
@@ -87,7 +92,29 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	};
 	t.after(() => { globalThis.fetch = originalFetch; });
 
+	const bookingEmails: { to: string; subject: string; text: string }[] = [];
+	const mailFixtureKey = "__technosysBookingTestEmails";
+	Object.assign(globalThis, { [mailFixtureKey]: bookingEmails });
+	const mockMailer = `export function createTransport() {
+		return { async sendMail(message) {
+			globalThis[${JSON.stringify(mailFixtureKey)}].push(message);
+			return { accepted: [message.to] };
+		} };
+	}`;
+	const mailHook = registerHooks({
+		resolve(specifier, context, nextResolve) {
+			if (specifier === "nodemailer") {
+				return { url: `data:text/javascript,${encodeURIComponent(mockMailer)}`, shortCircuit: true };
+			}
+			return nextResolve(specifier, context);
+		},
+	});
+	t.after(() => {
+		mailHook.deregister();
+		Reflect.deleteProperty(globalThis, mailFixtureKey);
+	});
 	const { default: app } = await import(pathToFileURL(builtServer).href);
+	const browserStreams = new Map<string, () => void>();
 	const server = createServer(async (incoming, outgoing) => {
 		const lifetime = new AbortController();
 		outgoing.once("close", () => lifetime.abort());
@@ -110,6 +137,14 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 			}));
 			outgoing.writeHead(response.status, Object.fromEntries(response.headers));
 			if (response.body && url.pathname === "/api/events") {
+				const cookie = incoming.headers.cookie;
+				if (cookie) {
+					const disconnect = () => outgoing.destroy();
+					browserStreams.set(cookie, disconnect);
+					outgoing.once("close", () => {
+						if (browserStreams.get(cookie) === disconnect) browserStreams.delete(cookie);
+					});
+				}
 				outgoing.flushHeaders();
 				await pipeline(Readable.from(response.body), outgoing, { signal: lifetime.signal });
 			} else {
@@ -134,6 +169,14 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	});
 
 	type Role = "admin" | "customer" | "technician";
+	const browserErrors: string[] = [];
+	const failedLocalRequests = new Set<string>();
+	const audit = process.env.TECHNOSYS_BOOKING_AUDIT === "1";
+	const median = (samples: number[]) => [...samples].sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+	function recordTiming(label: string, started: number) {
+		if (audit) t.diagnostic(`ACTION ${label}: ${Math.round(performance.now() - started)} ms`);
+	}
+
 	async function seedUser(role: Role, name: string, pin = "395001") {
 		const { rows: [user] } = await pool.query(
 			`insert into users(account_type,name,mobile,email,is_mobile_verified,is_email_verified)
@@ -151,9 +194,15 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 		const context = await browser.newContext();
 		await context.addCookies([{ name: "technosys_session", value: token, url: origin, httpOnly: true }]);
 		const page = await context.newPage();
-		page.on("pageerror", (error: Error) => t.diagnostic(`${name}: ${error.message}`));
+		page.on("pageerror", (error: Error) => browserErrors.push(`${name}: ${error.message}`));
+		page.on("response", (response: { url(): string; status(): number }) => {
+			const url = new URL(response.url());
+			if (url.origin === origin && response.status() >= 400) {
+				failedLocalRequests.add(`${response.status()} ${url.pathname.startsWith("/_serverFn/") ? "/_serverFn/<call>" : url.pathname}`);
+			}
+		});
 		page.setDefaultTimeout(45_000);
-		return { id: user.id as string, page, context };
+		return { id: user.id as string, page, context, token };
 	}
 	let userCount = 1;
 	await pool.query("insert into roles(name) values ('admin'),('customer'),('technician') on conflict do nothing");
@@ -170,12 +219,22 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 		if (handshake.includes("event: sync\ndata: ready\n\n")) break;
 	}
 	assert.match(handshake, /event: sync\ndata: ready\n\n/);
+	const streamKey = `technosys_session=${customer.token}`;
+	for (let tries = 0; !browserStreams.has(streamKey) && tries < 40; tries++) await delay(100);
+	const disconnect = browserStreams.get(streamKey);
+	assert.ok(disconnect, "Expected the customer browser to connect to the event stream");
+	const reconnected = customer.page.waitForResponse((response: { url(): string; status(): number }) =>
+		response.url() === `${origin}/api/events` && response.status() === 200, { timeout: 10_000 });
+	const originalHeading = await customer.page.getByRole("heading", { name: "Popular Categories" }).elementHandle();
+	disconnect();
 	await admin.page.goto(`${origin}/admin/categories`);
 	await admin.page.getByRole("button", { name: "Add main category" }).click();
 	await admin.page.getByRole("dialog").getByLabel("Name").fill("Electrical Test");
 	await admin.page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
 	await admin.page.getByText("Electrical Test", { exact: true }).waitFor();
 	await customer.page.locator("#services").getByRole("link", { name: "Electrical Test" }).waitFor({ timeout: 8000 });
+	await reconnected;
+	assert.ok(await originalHeading.evaluate((heading: HTMLElement) => heading.isConnected));
 	const { rows: [category] } = await pool.query("select id from service_categories where name='Electrical Test'");
 	await admin.page.goto(`${origin}/admin/categories/subcategories?parent=${category.id}`);
 	await admin.page.getByRole("button", { name: "Add subcategory" }).click();
@@ -226,25 +285,54 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	const blockEvents = (route: { abort: () => Promise<void> }) => route.abort();
 	await customer.page.route("**/api/events", blockEvents);
 	await customer.page.goto(origin);
+	const startedBrowse = performance.now();
 	await customer.page.locator("#services").getByRole("link", { name: "Electrical Test" }).click();
+	await customer.page.locator("#services").getByRole("link", { name: /Fan Repair Test/ }).waitFor();
+	recordTiming("Choose category → subservices visible", startedBrowse);
+	const startedDetails = performance.now();
 	await customer.page.locator("#services").getByRole("link", { name: /Fan Repair Test/ }).click();
+	await customer.page.getByRole("button", { name: "Book Service" }).waitFor();
+	recordTiming("Choose subservice → Book Service available", startedDetails);
+	const startedModal = performance.now();
 	await customer.page.getByRole("button", { name: "Book Service" }).click();
 	const booking = customer.page.getByRole("dialog", { name: "Book Service" });
+	await booking.getByLabel("Select date (IST)").waitFor();
+	recordTiming("Book Service → coverage ready", startedModal);
+	assert.match(await booking.getByLabel("Service address").locator("option:checked").innerText(), /Privacy Test Street, Surat, Gujarat, 395001/);
+	const startedSlots = performance.now();
 	await booking.getByLabel("Select date (IST)").fill(date);
 	const slot = booking.getByLabel("Time slot (IST)");
 	await slot.selectOption("12");
+	recordTiming("Select date → time slot can be selected", startedSlots);
 	await slot.focus();
 	const originalSlot = await slot.elementHandle();
+	const dialogScroll = await slot.evaluate((select: HTMLElement) => select.closest("dialog")?.scrollTop);
+	let documentRequests = 0;
+	const countDocuments = (request: { resourceType(): string }) => {
+		if (request.resourceType() === "document") documentRequests++;
+	};
+	customer.page.on("request", countDocuments);
 	await pool.query("update sub_service_categories set service_charge_paise=12600 where id=$1", [fan.id]);
 	await booking.getByText("₹126.00", { exact: true }).waitFor({ timeout: 8000 });
 	assert.ok(await originalSlot.evaluate((select: HTMLElement) => select.isConnected && select === document.activeElement));
 	assert.equal(await slot.inputValue(), "12");
+	assert.equal(await slot.evaluate((select: HTMLElement) => select.closest("dialog")?.scrollTop), dialogScroll);
 	await pool.query("update sub_service_categories set service_charge_paise=12500 where id=$1", [fan.id]);
 	await booking.getByText("₹125.00", { exact: true }).waitFor({ timeout: 8000 });
 	assert.equal(await slot.inputValue(), "12");
+	assert.equal(documentRequests, 0);
+	customer.page.off("request", countDocuments);
 	await customer.page.unroute("**/api/events", blockEvents);
+	const startedRequest = performance.now();
+	const liveOffer = first.page.getByRole("button", { name: "Accept", exact: true }).waitFor({ timeout: 8000 })
+		.then(() => recordTiming("Send Request → live technician offer", startedRequest));
+	const fallbackOffer = third.page.getByRole("button", { name: "Accept", exact: true }).waitFor({ timeout: 8000 })
+		.then(() => recordTiming("Send Request → technician offer with stream blocked", startedRequest));
 	await booking.getByRole("button", { name: "Send Request" }).click();
 	await customer.page.getByText("Finding a technician…", { exact: true }).waitFor();
+	await customer.page.getByText(/Service address: Privacy Test Street, Surat, Gujarat, 395001/).waitFor();
+	recordTiming("Send Request → customer booking visible", startedRequest);
+	await Promise.all([liveOffer, fallbackOffer]);
 	const fallbackCustomer = await customer.context.newPage();
 	await fallbackCustomer.route("**/api/events", (route: { abort: () => Promise<void> }) => route.abort());
 	await fallbackCustomer.goto(`${origin}/customer/bookings`);
@@ -284,12 +372,21 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 		await waitForBlockedAccepts(1);
 		await second.page.getByRole("button", { name: "Accept", exact: true }).click();
 		await waitForBlockedAccepts(2);
+		const startedAccepted = performance.now();
+		const acceptanceUpdates = [
+			first.page.getByText("Waiting for payment", { exact: true }).waitFor()
+				.then(() => recordTiming("Acceptance commit → technician waiting for payment", startedAccepted)),
+			customer.page.getByRole("button", { name: "Make Payment" }).waitFor({ timeout: 8000 })
+				.then(() => recordTiming("Acceptance commit → customer sees Make Payment", startedAccepted)),
+			fallbackCustomer.getByRole("button", { name: "Make Payment" }).waitFor({ timeout: 8000 })
+				.then(() => recordTiming("Acceptance commit → customer sees Make Payment with stream blocked", startedAccepted)),
+		];
 		await gate.query("commit");
+		await Promise.all(acceptanceUpdates);
 	} finally {
 		await gate.query("rollback");
 		gate.release();
 	}
-	await first.page.getByText("Waiting for payment", { exact: true }).waitFor();
 	await second.page.getByText("This request is no longer open.", { exact: true }).waitFor();
 	await third.page.getByText("No incoming requests", { exact: true }).waitFor();
 	const { rows: held } = await pool.query("select technician_id,coins from booking_reservations where request_id=$1", [request.id]);
@@ -305,18 +402,20 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 		contentType: "application/javascript",
 		body: "window.Razorpay = class { constructor(options) { this.options = options; } open() { window.__bookingCheckout = this.options; } };",
 	}));
-	await customer.page.getByRole("button", { name: "Make Payment" }).waitFor({ timeout: 8000 });
-	await fallbackCustomer.getByRole("button", { name: "Make Payment" }).waitFor({ timeout: 8000 });
 	await fallbackCustomer.close();
+	const startedCheckout = performance.now();
 	await customer.page.getByRole("button", { name: "Make Payment" }).click();
 	await customer.page.waitForFunction("Boolean(window.__bookingCheckout)");
+	recordTiming("Make Payment → mocked checkout ready", startedCheckout);
 	assert.ok(order);
 	assert.equal(order.amount, 12500);
 	const signature = createHmac("sha256", razorpaySecret).update(`${order.id}|pay_Browser`).digest("hex");
+	const startedCapture = performance.now();
 	await customer.page.evaluate(`window.__bookingCheckout.handler(${JSON.stringify({
 		razorpay_order_id: order.id, razorpay_payment_id: "pay_Browser", razorpay_signature: signature,
 	})})`);
 	await customer.page.getByText("Payment verified — booking confirmed.", { exact: true }).waitFor();
+	recordTiming("Mocked capture callback → customer confirmation", startedCapture);
 	const payload = JSON.stringify({ event: "payment.captured", payload: { payment: { entity: { id: "pay_Browser", order_id: order.id } } } });
 	const webhook = await fetch(`${origin}/api/razorpay/booking-webhook`, {
 		method: "POST", body: payload,
@@ -338,9 +437,11 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	assert.equal(await second.page.getByText(/Privacy Test Street/).count(), 0);
 	assert.equal(await second.page.getByRole("button", { name: "Chat" }).count(), 0);
 
+	const startedChat = performance.now();
 	await customer.page.getByRole("button", { name: "Chat", exact: true }).click();
 	const customerChat = customer.page.getByRole("dialog", { name: "Chat with First Technician" });
 	await customerChat.getByLabel("Message", { exact: true }).fill("I will be home for the visit.");
+	recordTiming("Open chat → message field usable", startedChat);
 	await customerChat.getByRole("button", { name: "Send message" }).click();
 	await customerChat.getByText("I will be home for the visit.", { exact: true }).waitFor();
 	await first.page.bringToFront();
@@ -354,15 +455,59 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await customerChat.getByText("Thank you. I will see you then.", { exact: true }).waitFor();
 	await customerChat.getByRole("button", { name: "Close modal" }).click();
 	await technicianChat.getByRole("button", { name: "Close modal" }).click();
-	await pool.query("update customer_booking_requests set status='visit_only' where id=$1", [request.id]);
+
+	await pool.query("insert into technician_availability_slots(technician_id,availability_date,start_hour) values ($1,$2,16)", [first.technicianId, date]);
+	await customer.page.getByRole("button", { name: "Reschedule", exact: true }).click();
+	const reschedule = customer.page.getByRole("dialog", { name: "Reschedule booking" });
+	await reschedule.getByLabel("New time slot (IST)").selectOption("16");
+	const startedMove = performance.now();
+	await reschedule.getByRole("button", { name: "Confirm new time" }).click();
+	await customer.page.getByText(/4:00 PM – 5:00 PM IST/).waitFor();
+	await first.page.getByText(/4:00 PM – 5:00 PM IST/).waitFor();
+	recordTiming("Confirm new time → updated in both accounts", startedMove);
+	assert.equal(orderPosts, 1);
+
+	async function verifyEmailedCode(stage: "arrival" | "completion", index: number) {
+		await first.page.getByRole("button", { name: `Verify ${stage}`, exact: true }).click();
+		const modal = first.page.getByRole("dialog", { name: `Verify ${stage}` });
+		const startedSend = performance.now();
+		await modal.getByRole("button", { name: "Send code by email" }).click();
+		await modal.getByRole("button", { name: /^Send again in/ }).waitFor();
+		recordTiming(`Send ${stage} code → mocked email accepted`, startedSend);
+		const email = bookingEmails[index];
+		assert.equal(email?.to, "Private-Customer@example.invalid");
+		assert.match(email.subject, new RegExp(stage));
+		const code = /\bcode is ([0-9]{6})\b/.exec(email.text)?.[1];
+		assert.ok(code);
+		assert.equal(await modal.getByText(code, { exact: true }).count(), 0);
+		await modal.getByLabel("6-digit code").fill(code);
+		const startedVerify = performance.now();
+		await modal.getByRole("button", { name: "Verify code" }).click();
+		await modal.waitFor({ state: "hidden" });
+		recordTiming(`Verify ${stage} code → dialog closed`, startedVerify);
+	}
+	await verifyEmailedCode("arrival", 0);
+	await customer.page.getByText("Arrival verified — service in progress.", { exact: true }).waitFor();
+	assert.equal(await customer.page.getByRole("button", { name: "Reschedule", exact: true }).count(), 0);
+	await verifyEmailedCode("completion", 1);
 	await first.page.getByRole("link", { name: "Completed Bookings" }).click();
-	await first.page.getByText("Visit only", { exact: true }).waitFor();
+	await first.page.getByText("Completed", { exact: true }).waitFor();
 	await first.page.getByRole("button", { name: /^Chat/ }).click();
 	await technicianChat.getByText("This conversation is read-only.", { exact: true }).waitFor();
 	assert.equal(await technicianChat.getByRole("button", { name: "Send message" }).count(), 0);
 	await customer.page.getByRole("button", { name: "History (1)" }).click();
-	await customer.page.getByText("Visit only.", { exact: true }).waitFor();
-	t.diagnostic("Verified contact details unlocked for the paid participants only, chat worked both ways, and visit history chat was read-only.");
+	await customer.page.getByText("Completed.", { exact: true }).waitFor();
+	await customer.page.getByRole("button", { name: "Rate booking" }).click();
+	const review = customer.page.getByRole("dialog", { name: "Rate this booking" });
+	await review.getByLabel("Rating").selectOption("5");
+	await review.getByLabel("Comment (optional)").fill("Efficient service.");
+	const startedReview = performance.now();
+	await review.getByRole("button", { name: "Submit review" }).click();
+	await customer.page.getByText("Your rating: 5/5").waitFor();
+	recordTiming("Submit review → rating shown in history", startedReview);
+	await customer.page.goto(`${origin}/?category=${category.id}&service=${fan.id}#services`);
+	await customer.page.getByText("Efficient service.", { exact: true }).waitFor();
+	t.diagnostic("Confirmed payment survived rescheduling, arrival and completion used separate customer emails, chat closed, and a verified review appeared on the service page.");
 
 	const buyer = await seedTechnician("Coin Buyer", { offer: false });
 	await pool.query("update technician_wallets set balance=0 where technician_id=$1", [buyer.technicianId]);
@@ -396,4 +541,49 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	const { rows: [buyerWallet] } = await pool.query("select balance from technician_wallets where technician_id=$1", [buyer.technicianId]);
 	assert.equal(buyerWallet.balance, "30.00");
 	t.diagnostic("A zero-coin technician bought a package with Test Mode keys alone and recovered a second payment whose checkout callback was missed.");
+
+	if (audit) {
+		async function measurePage(label: string, page: typeof customer.page, path: string, ready: () => Promise<void>) {
+			const times: number[] = [];
+			const ttfb: number[] = [];
+			for (let sample = 0; sample < 3; sample++) {
+				const started = performance.now();
+				const response = sample === 0
+					? await page.goto(`${origin}${path}`, { waitUntil: "domcontentloaded" })
+					: await page.reload({ waitUntil: "domcontentloaded" });
+				assert.equal(response?.status(), 200);
+				await ready();
+				times.push(Math.round(performance.now() - started));
+				ttfb.push(await page.evaluate(() => Math.round((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).responseStart)));
+			}
+			t.diagnostic(`PAGE ${label}: ready median=${median(times)} ms (${times.join(", ")}); TTFB median=${median(ttfb)} ms`);
+			const visibleText = await page.locator("body").innerText();
+			const uuid = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i;
+			assert.doesNotMatch(visibleText, uuid, `${label} displayed a database UUID`);
+		}
+		await pool.query(`insert into technician_control_events(technician_id,grant_id,actor_id,action,reason)
+			select technician_id,id,$2,'enable_service','Audit fixture' from technician_service_categories where technician_id=$1 and category_id=$3`,
+		[first.technicianId, admin.id, category.id]);
+		await measurePage("Customer home/catalog", customer.page, "/", () => customer.page.getByRole("link", { name: "Electrical Test" }).waitFor());
+		await measurePage("Customer service/details and review", customer.page, `/?category=${category.id}&service=${fan.id}#services`,
+			() => customer.page.getByText("Efficient service.", { exact: true }).waitFor());
+		await measurePage("Customer My Bookings/history", customer.page, "/customer/bookings", () => customer.page.getByText("Your rating: 5/5").waitFor());
+		await measurePage("Technician Incoming Requests", first.page, "/technician/dashboard", () => first.page.getByText("No incoming requests", { exact: true }).waitFor());
+		await measurePage("Technician Active Bookings", first.page, "/technician/bookings", () => first.page.getByText("No active bookings yet.", { exact: true }).waitFor());
+		await measurePage("Technician Completed Bookings", first.page, "/technician/bookings?view=completed", () => first.page.getByText(/Customer: Private Customer/).waitFor());
+		await measurePage("Technician availability", first.page, "/technician/availability", () => first.page.getByRole("list", { name: "One-hour slots" }).waitFor());
+		await measurePage("Technician service profile", first.page, "/technician/profile", () => first.page.getByRole("button", { name: "Disable Fan Repair Test" }).waitFor());
+		await measurePage("Admin main categories", admin.page, "/admin/categories", () => admin.page.getByText("Electrical Test", { exact: true }).first().waitFor());
+		await measurePage("Admin subcategories", admin.page, `/admin/categories/subcategories?parent=${category.id}`, () => admin.page.getByText("₹125.00", { exact: true }).waitFor());
+		await measurePage("Admin technician details", admin.page, `/admin/technicians/${first.technicianId}`, () => admin.page.getByText(/Audit fixture/).waitFor());
+		await admin.page.getByText(/By Booking Admin · Electrical Test · Audit fixture/).waitFor();
+		await customer.page.setViewportSize({ width: 390, height: 844 });
+		await customer.page.goto(`${origin}/?category=${category.id}&service=${fan.id}`);
+		await customer.page.getByRole("button", { name: "Book Service" }).click();
+		await customer.page.getByRole("dialog", { name: "Book Service" }).getByLabel("Service address").waitFor();
+		assert.ok(await customer.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+			"Booking dialog page should not scroll horizontally on mobile");
+		t.diagnostic(`Local HTTP issues: ${[...failedLocalRequests].join(", ") || "none"}`);
+	}
+	assert.deepEqual(browserErrors, []);
 });

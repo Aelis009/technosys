@@ -1,8 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { getRouteEntry } from "#/server/auth/state";
-import { getTechnicianCounts } from "#/server/features/admin/technicians";
+import { technicianCountsQuery } from "#/features/admin/admin-queries";
+import { accountScope, useAccountScope } from "#/features/live/live-query";
 
 export const Route = createFileRoute("/admin/dashboard")({
 	beforeLoad: ({ context }) => {
@@ -10,16 +12,23 @@ export const Route = createFileRoute("/admin/dashboard")({
 		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
 		return { entry };
 	},
-	loader: async ({ context }) =>
-		context.entry.status === "authenticated" &&
-		context.entry.user.roles.includes("admin")
-			? getTechnicianCounts()
-			: null,
+	loader: ({ context }) => {
+		const scope = accountScope(context.auth);
+		return scope && context.entry.status === "authenticated" && context.entry.user.roles.includes("admin")
+			? context.queryClient.fetchQuery(technicianCountsQuery(scope))
+			: null;
+	},
 	component: AdminDashboard,
 });
 function AdminDashboard() {
 	const { entry } = Route.useRouteContext();
-	const counts = Route.useLoaderData();
+	const initial = Route.useLoaderData();
+	const scope = useAccountScope();
+	const { data: counts } = useQuery({
+		...technicianCountsQuery(scope ?? "signed-out"),
+		initialData: initial ?? undefined,
+		enabled: Boolean(scope && entry.status === "authenticated" && entry.user.roles.includes("admin")),
+	});
 	if (entry.status === "unavailable")
 		return (
 			<PublicLayout>
