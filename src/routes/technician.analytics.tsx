@@ -6,7 +6,7 @@ import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
-import { AnalyticsChart, AnalyticsSection, AnalyticsStat, AnalyticsToday, AnalyticsToolbar, formatAnalyticsMoney } from "#/features/analytics/AnalyticsDashboard";
+import { AnalyticsChart, AnalyticsRefreshFeedback, AnalyticsSection, AnalyticsStat, AnalyticsToday, AnalyticsToolbar, formatAnalyticsMoney } from "#/features/analytics/AnalyticsDashboard";
 import { technicianAnalyticsQuery } from "#/features/analytics/technician-analytics-query";
 import { useLiveAccount } from "#/features/live/account-query";
 import { accountScope } from "#/features/live/live-query";
@@ -85,12 +85,14 @@ function TechnicianAnalyticsDashboard({ scope, technicianId, range, initialData,
 	});
 	const { toast, notify, dismissToast } = useToast();
 	const [isRefreshing, setIsRefreshing] = useState(false);
+	const [refreshRevision, setRefreshRevision] = useState(0);
 
 	async function refresh() {
 		setIsRefreshing(true);
 		try {
-			await refetch({ throwOnError: true });
-			notify("success", "Analytics refreshed.");
+			await refetch({ cancelRefetch: false, throwOnError: true });
+			setRefreshRevision((revision) => revision + 1);
+			notify("success", "Analytics updated just now.");
 		} catch {
 			notify("error", "Analytics couldn’t be refreshed.");
 		} finally {
@@ -148,6 +150,7 @@ function TechnicianAnalyticsDashboard({ scope, technicianId, range, initialData,
 						<AnalyticsStat label="Visit only" value={displayCount(data?.visitOnly)} detail="Visits closed in this period" />
 					</div>
 				</AnalyticsSection>
+				<AnalyticsRefreshFeedback revision={refreshRevision}>
 				<AnalyticsSection title="Service Analytics" icon={TrendingUp}>
 				<div className="grid gap-4 md:grid-cols-2">
 					<AnalyticsChart title="Service Charges by category" kind="column" unit="INR" labels={data?.chargesByCategory.map(({ category }) => category) ?? []}
@@ -171,6 +174,7 @@ function TechnicianAnalyticsDashboard({ scope, technicianId, range, initialData,
 						emptyMessage={data ? "No qualifying Service Charges in this period." : noData} />
 				</div>
 				</AnalyticsSection>
+				</AnalyticsRefreshFeedback>
 				<AnalyticsSection title="Performance Metrics" icon={CircleCheck}>
 					<div className="grid gap-3 sm:grid-cols-3">
 						<AnalyticsStat centered icon={CircleCheck} tone="green" label="Completion rate" value={rate(outcomes?.completed)} detail="Of bookings assigned in this period" />

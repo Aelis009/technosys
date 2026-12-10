@@ -1,5 +1,6 @@
 import { Activity, CalendarDays, type LucideIcon, RefreshCw } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { createContext, type FormEvent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "#/components/ui/Button";
 import { FormField, SelectInput, TextInput } from "#/components/ui/FormField";
 import { Modal } from "#/components/ui/Modal";
@@ -20,6 +21,11 @@ const outcomeColors: Record<string, string> = {
 	expired: "#64748b",
 	"payment expired": "#475569",
 };
+const AnalyticsRefreshContext = createContext(0);
+
+export function AnalyticsRefreshFeedback({ revision, children }: { revision: number; children: ReactNode }) {
+	return <AnalyticsRefreshContext.Provider value={revision}>{children}</AnalyticsRefreshContext.Provider>;
+}
 
 export function formatAnalyticsMoney(paise: number) {
 	return moneyFormat.format(paise / 100);
@@ -167,74 +173,20 @@ function dateLabel(label: string) {
 	return /^\d{4}-\d{2}-\d{2}$/.test(label) ? axisDate.format(new Date(`${label}T00:00:00Z`)) : label;
 }
 
-function niceChartMax(max: number) {
-	const power = 10 ** Math.floor(Math.log10(Math.max(max, 1)));
-	return Math.ceil(max / power) * power || 1;
-}
-
-function TrendChart({ labels, series, format }: {
-	labels: readonly string[];
-	series: readonly ChartSeries[];
-	format: (value: number) => string;
+function ChartValues({ labels, series, format, isTrend }: Pick<AnalyticsChartProps, "labels" | "series"> & {
+	format: (value: number) => string; isTrend: boolean;
 }) {
-	const [hover, setHover] = useState<number | null>(null);
 	const [valuesOpen, setValuesOpen] = useState(false);
-	const width = 640;
-	const height = 160;
-	const max = niceChartMax(Math.max(1, ...series.flatMap(({ values }) => [...values])));
-	const x = (index: number) => labels.length === 1 ? width / 2 : index * width / (labels.length - 1);
-	const y = (value: number) => height - value * height / max;
-	const selected = hover === null ? undefined : labels[hover];
-	const labelIndexes = [...new Set([0, Math.floor((labels.length - 1) / 2), labels.length - 1])];
 	return (
-		<div className="min-w-0">
-			<div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700">
-				{series.map(({ name, color }, index) => <span key={name} className="inline-flex items-center gap-1.5"><Swatch color={color ?? colors[index % colors.length]} />{name}</span>)}
-			</div>
-			<div className="mt-4 flex h-40 gap-2">
-				<div aria-hidden="true" className="flex flex-col justify-between text-right text-xs text-slate-500 tabular-nums">
-					<span>{format(max)}</span><span>{format(0)}</span>
-				</div>
-				<div className="relative min-w-0 flex-1">
-					<svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-full w-full overflow-visible" aria-hidden="true"
-						onPointerMove={(event) => {
-							const bounds = event.currentTarget.getBoundingClientRect();
-							const index = Math.round((event.clientX - bounds.left) / bounds.width * (labels.length - 1));
-							setHover(Math.max(0, Math.min(index, labels.length - 1)));
-						}}
-						onPointerLeave={() => setHover(null)}>
-						<rect width={width} height={height} fill="transparent" />
-						{[0, 0.25, 0.5, 0.75, 1].map((tick) => <line key={tick} x1="0" x2={width} y1={height * tick} y2={height * tick} stroke="#e2e8f0" vectorEffect="non-scaling-stroke" />)}
-						{series.map(({ name, values, color }, index) => (
-							<g key={name} stroke={color ?? colors[index % colors.length]} fill="none">
-								{values.length === 1
-									? <circle cx={x(0)} cy={y(values[0])} r="3.5" fill={color ?? colors[index % colors.length]} />
-									: <polyline points={values.map((value, i) => `${x(i)},${y(value)}`).join(" ")} strokeWidth="2" vectorEffect="non-scaling-stroke" />}
-							</g>
-						))}
-						{selected !== undefined && hover !== null && <line x1={x(hover)} x2={x(hover)} y1="0" y2={height} stroke="#94a3b8" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />}
-					</svg>
-					{selected !== undefined && hover !== null && (
-						<div aria-hidden="true" className={`pointer-events-none absolute top-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs shadow-sm ${hover > labels.length / 2 ? "left-2" : "right-2"}`}>
-							<p className="font-semibold">{dateLabel(selected)}</p>
-							{series.map(({ name, values }) => <p key={name}>{name}: {format(values[hover] ?? 0)}</p>)}
-						</div>
-					)}
-				</div>
-			</div>
-			<div aria-hidden="true" className="mt-2 flex justify-between pl-8 text-xs text-slate-500">
-				{labelIndexes.map((index) => <span key={index}>{dateLabel(labels[index])}</span>)}
-			</div>
-			<details className="mt-3 text-xs text-slate-600" onToggle={(event) => setValuesOpen(event.currentTarget.open)}>
-				<summary className="w-fit cursor-pointer rounded font-medium text-brand-700">View chart values</summary>
-				{valuesOpen && <div className="mt-2 max-h-48 overflow-auto">
-					<table className="w-full text-left">
-						<thead><tr><th scope="col" className="p-1">Date</th>{series.map(({ name }) => <th key={name} scope="col" className="p-1 text-right">{name}</th>)}</tr></thead>
-						<tbody>{labels.map((label, index) => <tr className="border-t border-slate-100" key={label}><th scope="row" className="p-1 font-normal">{label}</th>{series.map(({ name, values }) => <td className="p-1 text-right tabular-nums" key={name}>{format(values[index] ?? 0)}</td>)}</tr>)}</tbody>
-					</table>
-				</div>}
-			</details>
-		</div>
+		<details className="mt-3 text-xs text-slate-600" onToggle={(event) => setValuesOpen(event.currentTarget.open)}>
+			<summary className="w-fit cursor-pointer rounded font-medium text-brand-700">View chart values</summary>
+			{valuesOpen && <div className="mt-2 max-h-48 overflow-auto">
+				<table className="w-full text-left">
+					<thead><tr><th scope="col" className="p-1">{isTrend ? "Date" : "Name"}</th>{series.map(({ name }) => <th key={name} scope="col" className="p-1 text-right">{name}</th>)}</tr></thead>
+					<tbody>{labels.map((label, index) => <tr className="border-t border-slate-100" key={`${label}-${index}`}><th scope="row" className="p-1 font-normal">{label}</th>{series.map(({ name, values }) => <td className="p-1 text-right tabular-nums" key={name}>{format(values[index] ?? 0)}</td>)}</tr>)}</tbody>
+				</table>
+			</div>}
+		</details>
 	);
 }
 
@@ -242,85 +194,127 @@ function Swatch({ color }: { color: string }) {
 	return <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />;
 }
 
-function ColumnChart({ labels, series, format }: {
-	labels: readonly string[];
-	series: ChartSeries;
-	format: (value: number) => string;
-}) {
-	const max = niceChartMax(Math.max(...series.values));
-	return (
-		<div className="flex min-w-0 gap-3 text-xs text-slate-600">
-			<div aria-hidden="true" className="flex h-36 shrink-0 flex-col justify-between text-right tabular-nums sm:h-42">
-				<span>{format(max)}</span><span>{format(0)}</span>
-			</div>
-			<div className="relative min-w-0 flex-1 overflow-x-auto">
-				<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 flex h-36 flex-col justify-between sm:h-42">
-					{[0, 1, 2, 3, 4].map((line) => <span key={line} className="border-t border-dashed border-slate-200" />)}
-				</div>
-				<ul className="relative flex min-w-full items-stretch gap-2 px-1">
-					{labels.map((label, index) => {
-						const value = series.values[index] ?? 0;
-						return <li key={label} className="min-w-14 flex-1 text-center">
-							<div className="flex h-36 items-end justify-center sm:h-42">
-								<div aria-hidden="true" className="w-3/4 max-w-16 rounded-t-sm" title={format(value)}
-									style={{ backgroundColor: series.color ?? colors[0], height: `${value / max * 100}%` }} />
-							</div>
-							<p className="mt-2 font-medium wrap-anywhere text-slate-700">{label}</p>
-							<p className="tabular-nums">{format(value)}</p>
-						</li>;
-					})}
-				</ul>
-			</div>
-		</div>
-	);
-}
+const compactNumber = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 });
+const axisTick = { fill: "#475569", fontSize: 11 };
+const tooltipStyle = { borderColor: "#e2e8f0", borderRadius: 8, fontSize: 12, maxWidth: "100%", whiteSpace: "normal" };
+const shortenLabel = (label: string) => label.length > 14 ? `${label.slice(0, 13)}…` : label;
+const seriesColor = (series: ChartSeries, index: number) => series.color ?? colors[index % colors.length];
+const seriesKey = (index: number) => `value${index}`;
 
-function BreakdownChart({ kind, labels, series, format, maximum }: {
-	kind: "donut" | "bar";
-	labels: readonly string[];
-	series: readonly ChartSeries[];
-	format: (value: number) => string;
-	maximum?: number;
-}) {
-	const values = series[0]?.values ?? [];
-	const total = values.reduce((sum, value) => sum + value, 0);
-	const max = maximum ?? Math.max(1, ...values);
-	const sliceColors = labels.map((label, index) => outcomeColors[label.toLowerCase()] ?? colors[index % colors.length]);
-	let cursor = 0;
-	const slices = kind === "donut" ? values.map((value, index) => {
-		const from = cursor;
-		cursor += value / total * 100;
-		return `${sliceColors[index]} ${from}% ${cursor}%`;
-	}) : [];
-	return (
-		<div className={kind === "donut" ? "grid justify-items-center gap-5" : ""}>
-			{kind === "donut" && (
-				<div aria-hidden="true" className="grid size-32 shrink-0 place-items-center rounded-full" style={{ background: `conic-gradient(${slices.join(",")}, ${colors[0]} 100%)` }}>
-					<span className="grid size-23 place-items-center rounded-full bg-white text-lg font-bold text-slate-900">{format(total)}</span>
-				</div>
-			)}
-			<ul className={kind === "donut" ? "grid w-full gap-x-5 gap-y-2 text-sm sm:grid-cols-2" : "min-w-0 space-y-2.5 text-sm"}>
-				{labels.map((label, index) => (
-					<li key={`${label}-${index}`}>
-						<div className="flex items-center justify-between gap-2">
-							<span className="inline-flex min-w-0 items-center gap-2 text-slate-700">
-								{kind === "donut" && <Swatch color={sliceColors[index]} />}
-								<span className="wrap-anywhere">{label}</span>
-							</span>
-							<span className="shrink-0 font-semibold text-slate-900 tabular-nums">{format(values[index] ?? 0)}</span>
-						</div>
-						{kind === "bar" && <div aria-hidden="true" className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
-							<div className="h-full rounded-full" style={{ width: `${(values[index] ?? 0) / max * 100}%`, backgroundColor: series[0]?.color ?? colors[index % colors.length] }} />
-						</div>}
-					</li>
-				))}
+function ChartPlot({ kind, labels, series, unit, maximum, format }: Omit<AnalyticsChartProps, "title"> & { format: (value: number) => string }) {
+	const plot = useRef<HTMLDivElement>(null);
+	const [entrance, setEntrance] = useState<"waiting" | "animating" | "ready">("waiting");
+	useEffect(() => {
+		const element = plot.current;
+		if (!element) return;
+
+		const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+		if (reducedMotion.matches || typeof IntersectionObserver === "undefined") {
+			setEntrance("ready");
+			return;
+		}
+
+		const observer = new IntersectionObserver(([entry]) => {
+			if (entry.intersectionRatio < 0.15) return;
+			observer.disconnect();
+			setEntrance("animating");
+		}, { threshold: 0.15 });
+		const respectMotionPreference = () => {
+			if (!reducedMotion.matches) return;
+			observer.disconnect();
+			setEntrance("ready");
+		};
+		observer.observe(element);
+		reducedMotion.addEventListener("change", respectMotionPreference);
+		return () => {
+			observer.disconnect();
+			reducedMotion.removeEventListener("change", respectMotionPreference);
+		};
+	}, []);
+
+	const animation = {
+		isAnimationActive: entrance === "animating",
+		animationDuration: 750,
+		animationEasing: "ease-out" as const,
+		animationBegin: 0,
+	};
+	const finishEntrance = () => setEntrance("ready");
+	const data = labels.map((label, index) => ({
+		label,
+		...Object.fromEntries(series.map(({ values }, seriesIndex) => [seriesKey(seriesIndex), values[index] ?? 0])),
+	}));
+	const formatTick = (value: number) => unit === "INR" ? `₹${compactNumber.format(value / 100)}` : compactNumber.format(value);
+	const tooltip = <Tooltip formatter={(value) => typeof value === "number" ? format(value) : value}
+		labelFormatter={(label) => kind === "line" ? dateLabel(String(label)) : String(label)}
+		contentStyle={tooltipStyle} itemStyle={{ whiteSpace: "normal" }} isAnimationActive={false} />;
+	const numericAxis = {
+		domain: [0, maximum ?? "auto"] as [number, number | "auto"],
+		allowDecimals: unit === "INR" || maximum !== undefined,
+		tickFormatter: formatTick, tick: axisTick, tickLine: false, axisLine: false, tickCount: 5,
+	};
+
+	if (kind === "donut") {
+		const breakdown = labels.map((label, index) => ({
+			label,
+			value: series[0].values[index] ?? 0,
+			fill: outcomeColors[label.toLowerCase()] ?? colors[index % colors.length],
+		}));
+		const total = breakdown.reduce((sum, entry) => sum + entry.value, 0);
+		return <div className="grid justify-items-center gap-4">
+			<div ref={plot} className="relative h-40 w-full">
+				{entrance !== "waiting" && <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+					<PieChart>
+						<Pie data={breakdown} nameKey="label" dataKey="value" innerRadius={46} outerRadius={67} stroke="none"
+							{...animation} onAnimationEnd={finishEntrance} />
+						{tooltip}
+					</PieChart>
+				</ResponsiveContainer>}
+				<span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center text-lg font-bold tabular-nums">{format(total)}</span>
+			</div>
+			<ul className="grid w-full gap-x-5 gap-y-2 text-sm sm:grid-cols-2">
+				{breakdown.map(({ label, value, fill }, index) => <li key={`${label}-${index}`} className="flex min-w-0 items-center justify-between gap-2">
+					<span className="inline-flex min-w-0 items-center gap-2 text-slate-700"><Swatch color={fill} /><span className="wrap-anywhere">{label}</span></span>
+					<span className="shrink-0 font-semibold tabular-nums text-slate-900">{format(value)}</span>
+				</li>)}
 			</ul>
+		</div>;
+	}
+
+	const height = kind === "bar" ? Math.max(172, labels.length * 30 + 32) : 192;
+	return (
+		<div className="min-w-0">
+			{kind === "line" && <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700">
+				{series.map((entry, index) => <span key={entry.name} className="inline-flex items-center gap-1.5"><Swatch color={seriesColor(entry, index)} />{entry.name}</span>)}
+			</div>}
+			<div ref={plot} style={{ height }}>
+				{entrance !== "waiting" && <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+					{kind === "line" ? <LineChart data={data} margin={{ top: 6, right: 13, bottom: 0, left: 0 }}>
+						<CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="4 4" />
+						<XAxis dataKey="label" tickFormatter={dateLabel} tick={axisTick} axisLine={false} tickLine={false} minTickGap={20} />
+						<YAxis {...numericAxis} width={unit === "INR" ? 60 : 34} />
+						{tooltip}
+						{series.map((entry, index) => <Line key={entry.name} name={entry.name} dataKey={seriesKey(index)}
+							stroke={seriesColor(entry, index)} strokeWidth={2} dot={labels.length === 1} activeDot={{ r: 4 }}
+							{...animation} onAnimationEnd={index === series.length - 1 ? finishEntrance : undefined} />)}
+					</LineChart> : <BarChart data={data} layout={kind === "bar" ? "vertical" : "horizontal"} margin={{ top: 6, right: 13, bottom: 0, left: 0 }}>
+						<CartesianGrid horizontal={kind === "column"} vertical={kind === "bar"} stroke="#e2e8f0" strokeDasharray="4 4" />
+						{kind === "bar" ? <XAxis {...numericAxis} type="number" />
+							: <XAxis dataKey="label" tickFormatter={shortenLabel} tick={axisTick} axisLine={false} tickLine={false} />}
+						{kind === "bar" ? <YAxis type="category" dataKey="label" tickFormatter={shortenLabel} tick={axisTick} width={105} axisLine={false} tickLine={false} />
+							: <YAxis {...numericAxis} width={unit === "INR" ? 60 : 34} />}
+						{tooltip}
+						<Bar name={series[0].name} dataKey={seriesKey(0)} fill={seriesColor(series[0], 0)} maxBarSize={kind === "bar" ? 16 : 48}
+							radius={kind === "bar" ? [0, 4, 4, 0] : [4, 4, 0, 0]} {...animation} onAnimationEnd={finishEntrance} />
+					</BarChart>}
+				</ResponsiveContainer>}
+			</div>
 		</div>
 	);
 }
 
 export function AnalyticsChart({ title, description, kind, labels, series, unit, maximum, emptyMessage }: AnalyticsChartProps) {
 	const format = unit === "INR" ? formatAnalyticsMoney : (value: number) => countFormat.format(value);
+	const revision = useContext(AnalyticsRefreshContext);
 	return (
 		<section aria-label={title} className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
 			<h3 className="text-sm font-bold text-slate-950">{title}</h3>
@@ -328,11 +322,10 @@ export function AnalyticsChart({ title, description, kind, labels, series, unit,
 			<div className="mt-4 min-h-36">
 				{!labels.length || !series.some(({ values }) => values.some((value) => value > 0))
 					? <p className="grid min-h-36 place-items-center rounded-lg bg-slate-50 p-4 text-center text-sm text-slate-600">{emptyMessage ?? "No activity for this date range."}</p>
-					: kind === "line"
-						? <TrendChart labels={labels} series={series} format={format} />
-						: kind === "column"
-							? <ColumnChart labels={labels} series={series[0]} format={format} />
-							: <BreakdownChart kind={kind} labels={labels} series={series} format={format} maximum={maximum} />}
+					: <>
+						<ChartPlot key={revision} kind={kind} labels={labels} series={series} unit={unit} maximum={maximum} format={format} />
+						{kind !== "donut" && <ChartValues labels={labels} series={series} format={format} isTrend={kind === "line"} />}
+					</>}
 			</div>
 		</section>
 	);

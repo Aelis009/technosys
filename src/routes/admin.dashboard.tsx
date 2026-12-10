@@ -5,7 +5,7 @@ import { AdminLayout } from "#/components/layout/AdminLayout";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
-import { AnalyticsToolbar } from "#/features/analytics/AnalyticsDashboard";
+import { AnalyticsRefreshFeedback, AnalyticsToolbar } from "#/features/analytics/AnalyticsDashboard";
 import { AdminDashboardAnalytics } from "#/features/admin/analytics/AdminDashboardAnalytics";
 import { adminDashboardQuery } from "#/features/admin/analytics/admin-dashboard-query";
 import { accountScope, useAccountScope } from "#/features/live/live-query";
@@ -56,6 +56,7 @@ function AdminDashboardContent({ scope }: { scope: string }) {
 	const range = Route.useSearch();
 	const navigate = Route.useNavigate();
 	const [isRefreshing, setIsRefreshing] = useState(false);
+	const [refreshRevision, setRefreshRevision] = useState(0);
 	const { toast, notify, dismissToast } = useToast();
 	const initialAnalytics = initial?.scope === scope && initial.range.preset === range.preset
 		&& initial.range.from === range.from && initial.range.to === range.to ? initial.analytics : undefined;
@@ -71,7 +72,8 @@ function AdminDashboardContent({ scope }: { scope: string }) {
 		setIsRefreshing(true);
 		try {
 			await analytics.refetch({ cancelRefetch: false, throwOnError: true });
-			notify("success", "Dashboard refreshed.");
+			setRefreshRevision((revision) => revision + 1);
+			notify("success", "Analytics updated just now.");
 		} catch {
 			notify("error", "Dashboard couldn’t be refreshed.");
 		} finally {
@@ -97,7 +99,9 @@ function AdminDashboardContent({ scope }: { scope: string }) {
 					</span>
 				) : analytics.isPlaceholderData ? "Loading the new date range…" : !data && "Loading dashboard analytics…"}
 			</output>
-			<AdminDashboardAnalytics data={data} unavailable={analytics.isError} />
+			<AnalyticsRefreshFeedback revision={refreshRevision}>
+				<AdminDashboardAnalytics data={data} unavailable={analytics.isError} />
+			</AnalyticsRefreshFeedback>
 			</div>
 			<Toast message={toast} onDismiss={dismissToast} />
 		</div>

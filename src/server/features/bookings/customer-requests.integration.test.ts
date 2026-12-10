@@ -272,8 +272,8 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	};
 	const arrival = { ...chatBooking, stage: "arrival" as const };
 	const completion = { ...chatBooking, stage: "completion" as const, outcome: "visit_only" as const };
-	const originalVisitClock = () => new Date(`${input.date}T11:55:00+05:30`);
-	const visitClock = () => new Date(`${input.date}T14:55:00+05:30`);
+	const originalVisitClock = () => new Date(`${input.date}T11:30:00+05:30`);
+	const visitClock = () => new Date(`${input.date}T14:30:00+05:30`);
 	const justBeforeVisit = () => new Date(visitClock().getTime() - 1);
 	assert.deepEqual(await sendVisitCode(db, otherService, arrival, keySecret, mail, lateClock), { status: "closed" });
 	for (const action of [arrival, completion]) {

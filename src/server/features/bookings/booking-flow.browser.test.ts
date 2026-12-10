@@ -526,7 +526,7 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await first.page.getByRole("button", { name: "I Have Arrived", exact: true }).click();
 	const earlyArrival = first.page.getByRole("dialog", { name: "Verify arrival" });
 	await earlyArrival.getByRole("button", { name: "Send code by email" }).click();
-	await first.page.getByText("Verification opens 5 minutes before the scheduled start time (IST).", { exact: true }).waitFor();
+	await first.page.getByText("Verification opens 30 minutes before the scheduled start time (IST).", { exact: true }).waitFor();
 	assert.equal(bookingEmails.length, 0);
 	await earlyArrival.getByRole("button", { name: "Close modal" }).click();
 
@@ -689,22 +689,66 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await customerAnalytics.close();
 
 	for (const page of [first.page, admin.page]) {
+		await page.bringToFront();
+		await page.emulateMedia({ reducedMotion: "no-preference" });
 		await page.setViewportSize({ width: 390, height: 680 });
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await Promise.all([
+			page.waitForResponse((response: { url(): string; status(): number }) =>
+				response.url() === `${origin}/api/events` && response.status() === 200),
+			page.reload(),
+		]);
 		const range = page.getByLabel("Analytics date range");
 		const refresh = page.getByRole("button", { name: "Refresh Data", exact: true });
-		await range.selectOption("7");
+		await Promise.all([
+			page.waitForURL((url: URL) => ["7", '"7"'].includes(url.searchParams.get("preset") ?? "")),
+			range.selectOption("7"),
+		]);
+		const chart = page.getByRole("region", { name: "Service Charges by category", exact: true });
+		const values = chart.getByText("View chart values", { exact: true });
+		await values.waitFor();
+		assert.equal(await chart.locator("svg.recharts-surface").count(), 0, "Offscreen charts wait before drawing");
+		async function watchBarGrowth() {
+			await chart.evaluate((element: HTMLElement) => {
+				element.dataset.entranceFrames = "0";
+				const observer = new MutationObserver((mutations) => {
+					const frames = mutations.filter(({ target }) => (target as Element).matches("path.recharts-rectangle")).length;
+					if (!frames) return;
+					const total = Number(element.dataset.entranceFrames) + frames;
+					element.dataset.entranceFrames = String(total);
+					if (total >= 3) observer.disconnect();
+				});
+				observer.observe(element, { attributes: true, subtree: true, attributeFilter: ["d"] });
+			});
+		}
+		const waitForBarGrowth = () => page.waitForFunction(() => Number(document.querySelector<HTMLElement>(
+			'[aria-label="Service Charges by category"]',
+		)?.dataset.entranceFrames) >= 3);
+		await watchBarGrowth();
+		await chart.scrollIntoViewIfNeeded();
+		await waitForBarGrowth();
+		await values.click();
+		await chart.getByRole("table").waitFor();
+		const chartElement = await chart.elementHandle();
 		await page.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight);
 		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 		const scroll = await page.evaluate(() => window.scrollY);
 		const bounds = await refresh.boundingBox();
 		assert.ok(scroll > 0 && bounds && bounds.y >= 62 && bounds.y < 180, "Analytics refresh stays below the header at the bottom of the page");
 		await refresh.click();
+		await page.getByText("Analytics updated just now.", { exact: true }).waitFor();
+		assert.ok(await chartElement?.evaluate((element: HTMLElement) => element.isConnected), "Refresh keeps the chart card mounted");
+		assert.equal(await chart.evaluate((element: HTMLElement) => element.getAnimations().length), 0, "Refresh does not animate the card border");
+		assert.ok(await chart.getByRole("table").isVisible(), "Refresh keeps expanded chart values open");
 		await page.waitForFunction(() => !Array.from(document.querySelectorAll("button")).some(
 			(button) => button.textContent?.trim() === "Refresh Data" && button.getAttribute("aria-busy") === "true",
 		));
 		assert.equal(await range.inputValue(), "7");
 		assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - scroll) <= 2, "Refresh preserves analytics scroll position");
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+		await watchBarGrowth();
+		await chart.scrollIntoViewIfNeeded();
+		await waitForBarGrowth();
 		await page.setViewportSize({ width: 1280, height: 720 });
 	}
 	t.diagnostic("Both analytics dashboards showed verified figures. Technician figures were isolated and Refresh stayed usable while scrolled on mobile.");
