@@ -10,6 +10,12 @@ export class CsrfError extends Error {
 	}
 }
 
+export function expectedRequestOrigin(request: Request): string {
+	// Render terminates HTTPS at its proxy. Trust the deployment's configured
+	// URL instead of reconstructing it from incoming forwarded headers.
+	return new URL(process.env.RENDER_EXTERNAL_URL || request.url).origin;
+}
+
 export function assertSameOrigin(request: Request = getRequest()): void {
 	const origin = request.headers.get("origin");
 	if (!origin) throw new CsrfError();
@@ -17,7 +23,7 @@ export function assertSameOrigin(request: Request = getRequest()): void {
 	let requestOrigin: string;
 	let suppliedOrigin: string;
 	try {
-		requestOrigin = new URL(request.url).origin;
+		requestOrigin = expectedRequestOrigin(request);
 		suppliedOrigin = new URL(origin).origin;
 	} catch {
 		throw new CsrfError();
