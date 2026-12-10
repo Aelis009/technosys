@@ -6,6 +6,7 @@ import { type VisitOutcome, type VisitStage, visitCodeResendSeconds } from "#/se
 
 const failures = {
 	closed: "This verification is no longer available. Check the current booking status.",
+	"too-early": "Verification opens 5 minutes before the scheduled start time (IST).",
 	"email-unavailable": "The customer needs a verified email before a code can be sent or checked.",
 	"send-failed": "The code couldn’t be emailed. Try sending it again in a minute.",
 	incorrect: "The code is incorrect.",

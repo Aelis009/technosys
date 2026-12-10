@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { db } from "../../../db/index.ts";
 import {
 	technicianAvailabilitySlots,
 	technicianProfiles,
 	bookingReservations,
+	customerBookingRequests,
 } from "../../../db/schema.ts";
 import {
 	type AvailabilityReadInput,
@@ -23,6 +24,7 @@ export type AvailabilityResult =
 			date: string;
 			hours: number[];
 			reservedHours: number[];
+			completedHours: number[];
 			clock: ReturnType<typeof getAvailabilityClock>;
 	  }
 	| {
@@ -47,11 +49,25 @@ const dateScope = (owner: Owner, date: string) =>
 		eq(technicianAvailabilitySlots.date, date),
 	);
 
-async function readReservedHours(database: Pick<typeof db, "select">, owner: Owner, date: string, timestamp: Date) {
-	const rows = await database.select({ hour: bookingReservations.slotHour }).from(bookingReservations).where(and(
-		eq(bookingReservations.technicianId, owner.technicianProfileId), eq(bookingReservations.slotDate, date), occupiedSlot(timestamp),
-	));
-	return rows.map(({ hour }) => hour);
+async function readBookingHours(database: Pick<typeof db, "select">, owner: Owner, date: string, timestamp: Date) {
+	const occupied = occupiedSlot(timestamp);
+	const completed = eq(customerBookingRequests.status, "completed");
+	const rows = await database.select({
+		hour: bookingReservations.slotHour,
+		reserved: sql<boolean>`(${occupied})`,
+		completed: sql<boolean>`(${completed})`,
+	}).from(bookingReservations)
+		.innerJoin(customerBookingRequests, eq(customerBookingRequests.id, bookingReservations.requestId))
+		.where(and(
+			eq(bookingReservations.technicianId, owner.technicianProfileId),
+			eq(bookingReservations.slotDate, date),
+			or(occupied, completed),
+		))
+		.orderBy(bookingReservations.slotHour);
+	return {
+		reservedHours: [...new Set(rows.filter((row) => row.reserved).map((row) => row.hour))],
+		completedHours: [...new Set(rows.filter((row) => row.completed).map((row) => row.hour))],
+	};
 }
 
 export async function readAvailabilitySchedule(
@@ -62,7 +78,6 @@ export async function readAvailabilitySchedule(
 ): Promise<AvailabilityResult> {
 	const clock = getAvailabilityClock(now);
 	const date = input.date ?? clock.today;
-	if (date < clock.today) return { ok: false, reason: "past-date", clock };
 
 	const rows = await database
 		.select({ hour: technicianAvailabilitySlots.startHour })
@@ -75,7 +90,7 @@ export async function readAvailabilitySchedule(
 		ok: true,
 		date,
 		hours: rows.flatMap(({ hour }) => (hour === null ? [] : [hour])),
-		reservedHours: await readReservedHours(database, owner, date, now),
+		...await readBookingHours(database, owner, date, now),
 		clock,
 	};
 }
@@ -116,8 +131,8 @@ export async function saveAvailabilitySchedule(
 			}
 
 			const removals = [...saved].filter((hour) => !selected.has(hour));
-			const reservedHours = await readReservedHours(tx, owner, date, timestamp);
-			if (reservedHours.some((hour) => !selected.has(hour))) {
+			const bookingHours = await readBookingHours(tx, owner, date, timestamp);
+			if (bookingHours.reservedHours.some((hour) => !selected.has(hour))) {
 				return { ok: false, reason: "reserved-slot", clock };
 			}
 			if (removals.length) {
@@ -139,7 +154,7 @@ export async function saveAvailabilitySchedule(
 					})),
 				);
 			}
-			return { ok: true, date, hours: [...hours].sort((a, b) => a - b), reservedHours, clock };
+			return { ok: true, date, hours: [...hours].sort((a, b) => a - b), ...bookingHours, clock };
 		},
 		{ isolationLevel: "read committed" },
 	);

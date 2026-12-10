@@ -272,38 +272,50 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	};
 	const arrival = { ...chatBooking, stage: "arrival" as const };
 	const completion = { ...chatBooking, stage: "completion" as const, outcome: "visit_only" as const };
+	const originalVisitClock = () => new Date(`${input.date}T11:55:00+05:30`);
+	const visitClock = () => new Date(`${input.date}T14:55:00+05:30`);
+	const justBeforeVisit = () => new Date(visitClock().getTime() - 1);
 	assert.deepEqual(await sendVisitCode(db, otherService, arrival, keySecret, mail, lateClock), { status: "closed" });
-	assert.deepEqual(await sendVisitCode(db, tech, completion, keySecret, mail, lateClock), { status: "closed" });
+	for (const action of [arrival, completion]) {
+		assert.deepEqual(await sendVisitCode(db, tech, action, keySecret, mail, lateClock), { status: "too-early" });
+		assert.equal(await verifyVisitCode(db, tech, { ...action, code: "000000" }, keySecret, lateClock), "too-early");
+	}
 	assert.equal(emails.length, 0);
-	assert.deepEqual(await sendVisitCode(db, tech, arrival, keySecret, mail, lateClock), { status: "sent" });
+	assert.deepEqual(await sendVisitCode(db, tech, arrival, keySecret, mail, originalVisitClock), { status: "sent" });
 	assert.equal(emails[0].destination, "customer@example.invalid");
 	assert.match(emails[0].subject, /arrival/);
-	assert.equal((await sendVisitCode(db, tech, arrival, keySecret, mail, lateClock)).status, "cooldown");
+	assert.equal((await sendVisitCode(db, tech, arrival, keySecret, mail, originalVisitClock)).status, "cooldown");
 	assert.deepEqual(await listRescheduleHours(db, otherCustomer, replacement.id, input.date, lateClock()), { ok: false });
 	assert.deepEqual(await listRescheduleHours(db, customer, replacement.id, input.date, lateClock()), { ok: true, hours: [15] });
 	const reschedule = { ...chatBooking, date: input.date, hour: 15, expectedDate: input.date, expectedHour: 12 };
 	assert.equal(await saveBookingReschedule(db, customer, { ...reschedule, hour: 16 }, lateClock), "unavailable");
 	assert.equal((await readTechnicianBookings(db, tech, "active"))[0].hour, 12);
-	assert.equal(await saveBookingReschedule(db, customer, reschedule, lateClock), "moved");
+	assert.equal(await saveBookingReschedule(db, customer, reschedule, originalVisitClock), "moved");
 	assert.equal(await saveBookingReschedule(db, customer, reschedule, lateClock), "moved");
 	assert.equal((await readTechnicianBookings(db, tech, "active"))[0].hour, 15);
 	assert.equal((await sandbox.query("select count(*)::int as n from booking_reschedules")).rows[0].n, 1);
-	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[0].code }, keySecret, lateClock), "expired");
-	assert.deepEqual(await sendVisitCode(db, tech, arrival, keySecret, mail, lateClock), { status: "sent" });
+	assert.deepEqual(await sendVisitCode(db, tech, arrival, keySecret, mail, justBeforeVisit), { status: "too-early" });
+	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[0].code }, keySecret, justBeforeVisit), "too-early");
+	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[0].code }, keySecret, visitClock), "expired");
+	assert.deepEqual(await sendVisitCode(db, tech, completion, keySecret, mail, visitClock), { status: "closed" });
+	assert.deepEqual(await sendVisitCode(db, tech, arrival, keySecret, mail, visitClock), { status: "sent" });
 	const invalidCode = emails[1].code === "000000" ? "111111" : "000000";
-	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: invalidCode }, keySecret, lateClock), "incorrect");
-	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[1].code }, keySecret, lateClock), "verified");
-	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[1].code }, keySecret, lateClock), "closed");
+	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: invalidCode }, keySecret, visitClock), "incorrect");
+	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[1].code }, keySecret, visitClock), "verified");
+	assert.equal(await verifyVisitCode(db, tech, { ...arrival, code: emails[1].code }, keySecret, visitClock), "closed");
 	assert.equal(await saveBookingReschedule(db, customer, { ...reschedule, hour: 12 }, lateClock), "closed");
 	assert.equal(await saveBookingReview(db, customer, { ...chatBooking, rating: 5 }), "unavailable");
 	const complaint = { ...chatBooking, message: "Private test complaint." };
 	assert.equal(await saveBookingComplaint(db, customer, complaint), "unavailable");
-	assert.deepEqual(await sendVisitCode(db, tech, completion, keySecret, mail, lateClock), { status: "sent" });
+	assert.deepEqual(await sendVisitCode(db, tech, completion, keySecret, mail, visitClock), { status: "sent" });
 	assert.equal(emails[2].destination, "customer@example.invalid");
 	assert.match(emails[2].subject, /visit-only completion/);
-	assert.equal(await verifyVisitCode(db, tech, { ...completion, outcome: "completed", code: emails[2].code }, keySecret, lateClock), "outcome-mismatch");
-	assert.equal(await verifyVisitCode(db, tech, { ...completion, code: emails[2].code }, keySecret, lateClock), "verified");
+	assert.equal(await verifyVisitCode(db, tech, { ...completion, outcome: "completed", code: emails[2].code }, keySecret, visitClock), "outcome-mismatch");
+	assert.equal(await verifyVisitCode(db, tech, { ...completion, code: emails[2].code }, keySecret, visitClock), "verified");
 	assert.deepEqual((await sandbox.query("select number from booking_invoices where request_id=$1", [replacement.id])).rows, []);
+	const visitOnlySchedule = await readAvailabilitySchedule(db, firstOwner, { date: input.date }, lateClock());
+	assert.ok(visitOnlySchedule.ok);
+	assert.deepEqual(visitOnlySchedule.completedHours, []);
 	assert.equal(await saveBookingReview(db, otherCustomer, { ...chatBooking, rating: 5 }), "unavailable");
 	assert.equal(await saveBookingComplaint(db, otherCustomer, complaint), "unavailable");
 	assert.equal(await saveBookingComplaint(db, customer, complaint), "saved");
@@ -337,15 +349,21 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	// Reuse the paid fixture to exercise the other closure outcome.
 	await sandbox.query("update customer_booking_requests set status='confirmed', closed_at=null where id=$1", [replacement.id]);
 	const serviceCompletion = { ...completion, outcome: "completed" as const };
-	assert.deepEqual(await sendVisitCode(db, tech, serviceCompletion, keySecret, mail, lateClock), { status: "sent" });
+	assert.deepEqual(await sendVisitCode(db, tech, serviceCompletion, keySecret, mail, visitClock), { status: "sent" });
 	const verification = { ...serviceCompletion, code: emails[3].code };
-	assert.equal(await verifyVisitCode(db, tech, verification, keySecret, lateClock), "verified");
-	assert.equal(await verifyVisitCode(db, tech, verification, keySecret, lateClock), "closed");
+	assert.equal(await verifyVisitCode(db, tech, verification, keySecret, visitClock), "verified");
+	assert.equal(await verifyVisitCode(db, tech, verification, keySecret, visitClock), "closed");
+	const historyClock = new Date(`${input.date}T20:00:00Z`);
+	const completedSchedule = await readAvailabilitySchedule(db, firstOwner, { date: input.date }, historyClock);
+	const otherSchedule = await readAvailabilitySchedule(db, secondOwner, { date: input.date }, historyClock);
+	assert.ok(completedSchedule.ok && otherSchedule.ok);
+	assert.deepEqual(completedSchedule.completedHours, [15]);
+	assert.deepEqual(otherSchedule.completedHours, []);
 	assert.deepEqual((await sandbox.query(`select recipient_email, amount_paise, provider_payment_id
 		from booking_invoices where request_id=$1`, [replacement.id])).rows, [
 		{ recipient_email: "customer@example.invalid", amount_paise: 12500, provider_payment_id: "pay_First" },
 	]);
-	let invoiceTime = lateClock().getTime();
+	let invoiceTime = visitClock().getTime();
 	const invoiceClock = () => new Date(invoiceTime);
 	let sends = 0;
 	const sendInvoice = async () => {

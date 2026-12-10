@@ -31,12 +31,13 @@ const slotColors = {
 	Selected: "border-brand-300 bg-brand-50 text-brand-800",
 	Existing: "border-emerald-300 bg-emerald-50 text-emerald-800",
 	Reserved: "border-amber-300 bg-amber-50 text-amber-900",
-	Elapsed: "border-slate-200 bg-slate-100 text-slate-500",
+	Elapsed: "border-slate-300 bg-slate-100 text-slate-600",
+	"Work done": "border-slate-700 bg-slate-700 text-white",
 	Available: "border-slate-200 bg-white text-slate-700",
 };
 
 const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
-const availabilityTopics = ["availability", "profile"] as const;
+const availabilityTopics = ["availability", "booking", "profile"] as const;
 
 export function AvailabilityScheduleEditor({
 	initial,
@@ -63,11 +64,25 @@ export function AvailabilityScheduleEditor({
 	);
 	const existing = new Set(schedule?.hours);
 	const reserved = new Set(schedule?.reservedHours);
+	const completed = new Set(schedule?.completedHours);
 	const isLoaded = schedule?.date === date;
+	const isPastDate = clock !== null && date < clock.today;
 	const dirty =
 		selected.size !== existing.size ||
 		[...selected].some((hour) => !existing.has(hour));
 	useLiveUpdates(availabilityTopics, () => setRevision((value) => value + 1));
+	useEffect(() => {
+		function updateClock() {
+			const now = getAvailabilityClock(new Date());
+			setClock((previous) => previous?.today === now.today && previous.hour === now.hour ? previous : now);
+		}
+		const timer = window.setInterval(updateClock, 5_000);
+		window.addEventListener("focus", updateClock);
+		return () => {
+			window.clearInterval(timer);
+			window.removeEventListener("focus", updateClock);
+		};
+	}, []);
 	const updateSchedule = useEffectEvent((result: Schedule) => {
 		const baseline = new Set(schedule?.hours);
 		setSelected((draft) => {
@@ -124,7 +139,7 @@ export function AvailabilityScheduleEditor({
 	}
 
 	async function save() {
-		if (!isLoaded || busy || !dirty) return;
+		if (!isLoaded || isPastDate || busy || !dirty) return;
 		setBusy("saving");
 		setError(null);
 		try {
@@ -160,7 +175,6 @@ export function AvailabilityScheduleEditor({
 					<input
 						type="date"
 						value={date}
-						min={clock?.today}
 						disabled={busy !== null}
 						onChange={(event) => void load(event.currentTarget.value)}
 						className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 disabled:opacity-60"
@@ -176,10 +190,10 @@ export function AvailabilityScheduleEditor({
 			<p className="text-sm text-slate-600">
 				Times are in India Standard Time ({availabilityTimeZone}). Select the
 				one-hour slots you can work, then save them for this date. Switching
-				dates discards unsaved changes. Slots that have started cannot be added.
+				dates discards unsaved changes. Slots that have started cannot be added. Past dates are read-only.
 			</p>
 			<ul aria-label="Slot legend" className="flex flex-wrap gap-2 text-xs">
-				{(["Selected", "Existing", "Reserved"] as const).map((status) => (
+				{(["Selected", "Existing", "Reserved", "Elapsed", "Work done"] as const).map((status) => (
 					<li
 						key={status}
 						className={`rounded-md border px-2 py-1 ${slotColors[status]}`}
@@ -199,7 +213,7 @@ export function AvailabilityScheduleEditor({
 			) : null}
 			{isLoaded ? (
 				<>
-					<div className="flex flex-wrap gap-2">
+					{!isPastDate && <div className="flex flex-wrap gap-2">
 						<Button
 							variant="outline"
 							size="sm"
@@ -230,7 +244,7 @@ export function AvailabilityScheduleEditor({
 						>
 							Clear All
 						</Button>
-					</div>
+					</div>}
 					<ul
 						aria-label="One-hour slots"
 						className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4"
@@ -238,24 +252,26 @@ export function AvailabilityScheduleEditor({
 						{availabilityHours.map((hour) => {
 							const active = selected.has(hour);
 							const saved = existing.has(hour);
-							const status = reserved.has(hour) ? "Reserved" : active
-								? saved
-									? "Existing"
-									: "Selected"
-								: saved
-									? "Remove"
-									: canAdd(hour)
-										? "Available"
-										: "Elapsed";
+							const isReserved = reserved.has(hour);
+							const elapsed = isPastDate || (date === clock?.today && hour < clock.hour);
+							const status = completed.has(hour) ? "Work done"
+								: elapsed ? "Elapsed"
+								: isReserved ? "Reserved"
+								: active ? (saved ? "Existing" : "Selected")
+								: canAdd(hour) || saved ? "Available" : "Elapsed";
+							const detail = status === "Elapsed" && elapsed && isReserved ? "Elapsed · Reserved"
+								: !active && saved && !isPastDate && !isReserved && status !== "Work done"
+									? (elapsed ? "Elapsed · Will remove" : "Will remove")
+									: status;
 							return (
 								<li key={hour}>
 									<button
 										type="button"
 										aria-pressed={active}
 										disabled={
-											busy !== null || reserved.has(hour) || (!active && !saved && !canAdd(hour))
+											busy !== null || isPastDate || isReserved || (!active && !saved && !canAdd(hour))
 										}
-										className={`grid min-h-16 w-full content-center gap-1 rounded-lg border px-2 text-center text-sm font-medium disabled:cursor-not-allowed ${slotColors[status === "Remove" ? "Available" : status]}`}
+										className={`grid min-h-16 w-full content-center gap-1 rounded-lg border px-2 text-center text-sm font-medium disabled:cursor-not-allowed ${slotColors[status]}`}
 										onClick={() => {
 											const now = getAvailabilityClock(new Date());
 											setClock(now);
@@ -275,20 +291,20 @@ export function AvailabilityScheduleEditor({
 											{hourLabel(hour)} – {hourLabel(hour + 1)}
 										</span>
 										<span className="text-xs">
-											{status === "Remove" ? "Will remove" : status}
+											{detail}
 										</span>
 									</button>
 								</li>
 							);
 						})}
 					</ul>
-					<Button
+					{!isPastDate && <Button
 						isLoading={busy === "saving"}
 						disabled={!dirty}
 						onClick={() => void save()}
 					>
 						Save Availability
-					</Button>
+					</Button>}
 					{error === messages["reserved-slot"] && (
 						<Button variant="outline" isLoading={busy === "loading"} onClick={() => void load(date)}>
 							Reload date

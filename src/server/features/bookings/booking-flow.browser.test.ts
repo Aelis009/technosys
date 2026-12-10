@@ -512,6 +512,32 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	recordTiming("Confirm new time → updated in both accounts", startedMove);
 	assert.equal(orderPosts, 1);
 
+	const availability = await first.context.newPage();
+	const availabilityConnected = availability.waitForResponse(
+		(response: { url(): string; status(): number }) => response.url() === `${origin}/api/events` && response.status() === 200,
+	);
+	await availability.goto(`${origin}/technician/availability`);
+	await availabilityConnected;
+	await availability.getByLabel("Select date").fill(date);
+	const availabilitySlots = availability.getByRole("list", { name: "One-hour slots" });
+	const bookedSlot = availabilitySlots.getByRole("button", { name: /16:00 – 17:00/ });
+	await bookedSlot.getByText("Reserved", { exact: true }).waitFor();
+
+	await first.page.getByRole("button", { name: "I Have Arrived", exact: true }).click();
+	const earlyArrival = first.page.getByRole("dialog", { name: "Verify arrival" });
+	await earlyArrival.getByRole("button", { name: "Send code by email" }).click();
+	await first.page.getByText("Verification opens 5 minutes before the scheduled start time (IST).", { exact: true }).waitFor();
+	assert.equal(bookingEmails.length, 0);
+	await earlyArrival.getByRole("button", { name: "Close modal" }).click();
+
+	// Move the disposable appointment into the allowed period to finish the browser journey.
+	const yesterday = getAvailabilityClock(new Date(Date.now() - 86_400_000)).today;
+	await pool.query("update booking_reservations set slot_date=$1 where request_id=$2", [yesterday, request.id]);
+	await pool.query("update customer_booking_requests set slot_date=$1 where id=$2", [yesterday, request.id]);
+	await pool.query("insert into technician_availability_slots(technician_id,availability_date,start_hour) values ($1,$2,8)", [first.technicianId, yesterday]);
+	await availability.getByLabel("Select date").fill(yesterday);
+	await bookedSlot.getByText("Elapsed · Reserved", { exact: true }).waitFor();
+
 	async function verifyEmailedCode(stage: "arrival" | "completion", index: number) {
 		await first.page.getByRole("button", { name: stage === "arrival" ? "I Have Arrived" : "Verify completion", exact: true }).click();
 		const modal = first.page.getByRole("dialog", { name: `Verify ${stage}` });
@@ -535,6 +561,15 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await customer.page.getByText("Arrival verified — service in progress.", { exact: true }).waitFor();
 	assert.equal(await customer.page.getByRole("button", { name: "Reschedule", exact: true }).count(), 0);
 	await verifyEmailedCode("completion", 1);
+	await availability.bringToFront();
+	await bookedSlot.getByText("Work done", { exact: true }).waitFor();
+	assert.match(await bookedSlot.getAttribute("class") ?? "", /\bbg-slate-700\b/);
+	const elapsedSlot = availabilitySlots.getByRole("button", { name: /08:00 – 09:00/ });
+	await elapsedSlot.getByText("Elapsed", { exact: true }).waitFor();
+	assert.equal(await elapsedSlot.getAttribute("aria-pressed"), "true");
+	assert.match(await elapsedSlot.getAttribute("class") ?? "", /\bbg-slate-100\b/);
+	assert.ok(await elapsedSlot.isDisabled());
+	await availability.close();
 	for (let attempt = 0; bookingEmails.length < 3 && attempt < 40; attempt++) await delay(100);
 	const invoiceEmail = bookingEmails[2];
 	assert.equal(invoiceEmail?.to, "Private-Customer@example.invalid");

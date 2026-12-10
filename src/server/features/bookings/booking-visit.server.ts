@@ -17,6 +17,12 @@ type Database = Omit<typeof db, "$client">;
 type Reader = Pick<Database, "select">;
 type Mailer = (to: string, subject: string, text: string) => Promise<void>;
 const maxAttempts = 5;
+const earlyArrivalMinutes = 5;
+
+function visitOpensAt(date: string, hour: number) {
+	const start = Date.parse(`${date}T${String(hour).padStart(2, "0")}:00:00+05:30`);
+	return start - earlyArrivalMinutes * 60_000;
+}
 
 function bookingForVisit(database: Reader, technicianId: string, requestId: string) {
 	return database.select({
@@ -47,11 +53,13 @@ export async function sendVisitCode(
 	const outcome = input.stage === "completion" ? input.outcome : null;
 	const issue = await database.transaction(async (tx) => {
 		const [booking] = await bookingForVisit(tx, technicianId, input.requestId);
-		if (!booking || (input.stage === "arrival") === Boolean(booking.arrivedAt)) return { status: "closed" as const };
+		if (!booking) return { status: "closed" as const };
+		const now = clock();
+		if (now.getTime() < visitOpensAt(booking.date, booking.hour)) return { status: "too-early" as const };
+		if ((input.stage === "arrival") === Boolean(booking.arrivedAt)) return { status: "closed" as const };
 		if (!booking.emailVerified || !booking.email) return { status: "email-unavailable" as const };
 		const key = and(eq(codes.requestId, input.requestId), eq(codes.stage, input.stage));
 		const [previous] = await tx.select({ createdAt: codes.createdAt }).from(codes).where(key);
-		const now = clock();
 		const retryAt = (previous?.createdAt.getTime() ?? 0) + visitCodeResendSeconds * 1000;
 		if (retryAt > now.getTime()) return { status: "cooldown" as const, retryAt };
 		const values = {
@@ -86,11 +94,13 @@ export async function verifyVisitCode(
 ) {
 	return database.transaction(async (tx) => {
 		const [booking] = await bookingForVisit(tx, technicianId, input.requestId);
-		if (!booking || (input.stage === "arrival") === Boolean(booking.arrivedAt)) return "closed" as const;
+		if (!booking) return "closed" as const;
+		const now = clock();
+		if (now.getTime() < visitOpensAt(booking.date, booking.hour)) return "too-early" as const;
+		if ((input.stage === "arrival") === Boolean(booking.arrivedAt)) return "closed" as const;
 		if (!booking.emailVerified || !booking.email) return "email-unavailable" as const;
 		const key = and(eq(codes.requestId, input.requestId), eq(codes.stage, input.stage));
 		const [challenge] = await tx.select().from(codes).where(key).for("update");
-		const now = clock();
 		if (!challenge?.sentAt || challenge.expiresAt <= now) return "expired" as const;
 		if (input.stage === "completion" && challenge.outcome !== input.outcome) return "outcome-mismatch" as const;
 		if (challenge.attempts >= maxAttempts) return "locked" as const;

@@ -131,12 +131,18 @@ test("Kolkata midnight and the exact hour boundary govern slot additions", () =>
 });
 
 test("read defaults to Kolkata today and scopes slots to the authenticated owner and date", async () => {
-	const { database, calls } = mockDatabase([[[8], [19]], [[19]], [[null]], [], []]);
+	const { database, calls } = mockDatabase([
+		[[8], [19]], [[8, true, true], [19, true, false]],
+		[[null]], [],
+		[],
+		[[8]], [[8, false, true]],
+	]);
 	assert.deepEqual(await readAvailabilitySchedule(database, owner, {}, today), {
 		ok: true,
 		date,
 		hours: [8, 19],
-		reservedHours: [19],
+		reservedHours: [8, 19],
+		completedHours: [8],
 		clock,
 	});
 	assert.match(
@@ -160,6 +166,7 @@ test("read defaults to Kolkata today and scopes slots to the authenticated owner
 			date: "2026-12-06",
 			hours: [],
 			reservedHours: [],
+			completedHours: [],
 			clock,
 		},
 	);
@@ -178,12 +185,15 @@ test("read defaults to Kolkata today and scopes slots to the authenticated owner
 			today,
 		),
 		{
-			ok: false,
-			reason: "past-date",
+			ok: true,
+			date: "2026-12-04",
+			hours: [8],
+			reservedHours: [],
+			completedHours: [8],
 			clock,
 		},
 	);
-	assert.equal(calls.length, 5);
+	assert.equal(calls.length, 7);
 });
 
 test("save locks the approved, active owner, then atomically diffs only their selected date", async () => {
@@ -208,6 +218,7 @@ test("save locks the approved, active owner, then atomically diffs only their se
 			date,
 			hours: [8, 19],
 			reservedHours: [],
+			completedHours: [],
 			clock,
 		},
 	);
@@ -300,6 +311,7 @@ test("clear-all removes saved slots, including today's elapsed slots", async () 
 			date,
 			hours: [],
 			reservedHours: [],
+			completedHours: [],
 			clock,
 		},
 	);
