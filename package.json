@@ -19,6 +19,7 @@
     "db:pull": "drizzle-kit pull",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx src/db/seed.ts",
+    "start": "node .output/server/index.mjs",
     "bookings:reconcile": "tsx src/server/features/bookings/reconcile-booking-payments.ts",
     "admin:create": "tsx src/server/admin-create.ts",
     "auth:smoke": "tsx src/server/smoke-test.ts"
@@ -38,6 +39,7 @@
     "drizzle-orm": "^0.45.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.87.0",
+    "nitro": "^3.0.261103-rc",
     "nodemailer": "^10.6.3",
     "pdfkit": "^0.21.0",
     "pg": "^8.16.3",
