@@ -97,9 +97,16 @@ function drawRule(doc: Document, y: number) {
 	doc.moveTo(left, y).lineTo(right, y).lineWidth(1).stroke(rule);
 }
 
+function invoiceFontPath(family: string, weight: number) {
+	const packageName = family.startsWith("latin") ? "noto-sans" : `noto-sans-${family}`;
+	return requireAsset.resolve(`@fontsource/${packageName}/files/${packageName}-${family}-${weight}-normal.woff`);
+}
+
 export async function createBookingInvoicePdf(invoice: InvoicePdfData, business: InvoiceBusiness) {
 	const doc = new PDFDocument({
 		size: [612, 792], margin: 0,
+		// PDFKit otherwise loads its built-in Helvetica before we can register fonts.
+		font: invoiceFontPath("latin", 400),
 		info: { Title: `Technosys Invoice ${invoice.number}`, Author: "Technosys" },
 	});
 	const chunks: Buffer[] = [];
@@ -111,8 +118,7 @@ export async function createBookingInvoicePdf(invoice: InvoicePdfData, business:
 	try {
 		for (const weight of [400, 700]) {
 			for (const family of ["latin", "latin-ext", "gujarati", "devanagari"]) {
-				const packageName = family.startsWith("latin") ? "noto-sans" : `noto-sans-${family}`;
-				doc.registerFont(`${family}-${weight}`, requireAsset.resolve(`@fontsource/${packageName}/files/${packageName}-${family}-${weight}-normal.woff`));
+				doc.registerFont(`${family}-${weight}`, invoiceFontPath(family, weight));
 			}
 		}
 		const logo = [
