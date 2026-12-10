@@ -17,7 +17,7 @@ type Database = Omit<typeof db, "$client">;
 type Reader = Pick<Database, "select">;
 type Mailer = (to: string, subject: string, text: string) => Promise<void>;
 const maxAttempts = 5;
-const earlyArrivalMinutes = 5;
+const earlyArrivalMinutes = 30;
 
 function visitOpensAt(date: string, hour: number) {
 	const start = Date.parse(`${date}T${String(hour).padStart(2, "0")}:00:00+05:30`);
