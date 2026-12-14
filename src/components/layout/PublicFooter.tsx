@@ -2,8 +2,10 @@ import { Link } from "@tanstack/react-router";
 import { BrandLogo } from "../ui/BrandLogo";
 import { ServiceCatalogLink } from "./ServiceCatalogLink";
 
-export function PublicFooter({ showTechnicianRegistration = true }: {
-	showTechnicianRegistration?: boolean;
+export function PublicFooter({
+	showPortals = true,
+}: {
+	showPortals?: boolean;
 }) {
 	const currentYear = new Date().getFullYear();
 
@@ -13,7 +15,9 @@ export function PublicFooter({ showTechnicianRegistration = true }: {
 			className="scroll-mt-20 border-t border-slate-200 bg-slate-900 text-slate-300"
 		>
 			<div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-				<div className="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
+				<div
+					className={`grid gap-10 md:grid-cols-2 ${showPortals ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}
+				>
 					<div className="space-y-4">
 						<div className="inline-flex rounded-xl bg-white px-3 py-2">
 							<BrandLogo subtitle="Home Services Platform" />
@@ -58,38 +62,40 @@ export function PublicFooter({ showTechnicianRegistration = true }: {
 						</ul>
 					</div>
 
-					<div>
-						<h2 className="text-sm font-semibold tracking-wider text-white uppercase">
-							Portals
-						</h2>
-						<ul className="mt-4 space-y-2.5 text-sm">
-							<li>
-								<Link
-									to="/customer/login"
-									className="transition-colors hover:text-white"
-								>
-									Customer login
-								</Link>
-							</li>
-							<li>
-								<Link
-									to="/technician/login"
-									className="transition-colors hover:text-white"
-								>
-									Technician login
-								</Link>
-							</li>
-							{showTechnicianRegistration && <li>
-								<Link
-									to="/technician/register"
-									preload={false}
-									className="transition-colors hover:text-white"
-								>
-									Technician registration
-								</Link>
-							</li>}
-						</ul>
-					</div>
+					{showPortals && (
+						<div>
+							<h2 className="text-sm font-semibold tracking-wider text-white uppercase">
+								Portals
+							</h2>
+							<ul className="mt-4 space-y-2.5 text-sm">
+								<li>
+									<Link
+										to="/customer/login"
+										className="transition-colors hover:text-white"
+									>
+										Customer login
+									</Link>
+								</li>
+								<li>
+									<Link
+										to="/technician/login"
+										className="transition-colors hover:text-white"
+									>
+										Technician login
+									</Link>
+								</li>
+								<li>
+									<Link
+										to="/technician/register"
+										preload={false}
+										className="transition-colors hover:text-white"
+									>
+										Technician registration
+									</Link>
+								</li>
+							</ul>
+						</div>
+					)}
 
 					<div>
 						<h2 className="text-sm font-semibold tracking-wider text-white uppercase">
