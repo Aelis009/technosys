@@ -9,7 +9,7 @@ import {
 	verifyCustomerLoginOtp,
 } from "#/server/features/customer/auth";
 
-export function CustomerLoginForm({ booking }: { booking?: { category: string; service: string } }) {
+export function CustomerLoginForm() {
 	const request = useServerFn(requestCustomerLoginOtp);
 	const verify = useServerFn(verifyCustomerLoginOtp);
 	const router = useRouter();
@@ -56,14 +56,6 @@ export function CustomerLoginForm({ booking }: { booking?: { category: string; s
 			)?.context.auth;
 			if (auth?.status !== "authenticated") {
 				setError("Your session could not be loaded. Please try again.");
-				return;
-			}
-			if (auth.needsCustomerProfile) {
-				await router.navigate({ to: "/customer/profile" });
-			} else if (booking) {
-				await router.navigate({ to: "/", search: { ...booking, book: true }, hash: "services" });
-			} else {
-				await router.navigate({ to: "/" });
 			}
 		} catch (cause) {
 			setError(

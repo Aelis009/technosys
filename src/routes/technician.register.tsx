@@ -3,11 +3,13 @@ import { Suspense } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { LoadingSpinner } from "#/components/ui/LoadingSpinner";
 import { AuthPageCard } from "#/features/auth/AuthPageCard";
+import { redirectSignedInCustomer } from "#/features/auth/redirectSignedInCustomer";
 import { TechnicianRegistrationForm } from "#/features/auth/TechnicianRegistrationForm";
 import { serviceCategoriesQuery } from "#/features/landing/catalog-queries";
 import { getTechnicianRegistrationAvailability } from "#/server/features/technician/availability";
 
 export const Route = createFileRoute("/technician/register")({
+	beforeLoad: ({ context }) => redirectSignedInCustomer(context.auth),
 	loader: ({ context, abortController }) => ({
 		registration: Promise.all([
 			getTechnicianRegistrationAvailability({
