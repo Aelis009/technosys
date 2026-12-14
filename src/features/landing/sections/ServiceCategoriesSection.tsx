@@ -14,16 +14,17 @@ import { paiseToRupees } from "#/lib/rupees";
 import type { PublicServiceCategory, PublicServiceCategoriesResult, PublicSubservice } from "#/server/features/service-categories/public";
 
 const grid = "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 sm:gap-4";
-const tile = "flex h-full min-h-28 min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-center text-sm font-semibold text-slate-900 shadow-sm transition hover:border-brand-300 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600";
+const tile = "flex h-full min-h-36 min-w-0 flex-col items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-4 text-center text-sm font-semibold text-slate-900 shadow-sm transition hover:border-brand-300 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:min-h-40";
 const backClass = "mb-4 inline-flex items-center gap-2 text-sm font-semibold text-brand-700 hover:underline";
 
 function ServiceImage({ item, large = false }: { item: PublicServiceCategory; large?: boolean }) {
-	const size = large ? "size-24 rounded-xl sm:size-32" : "size-14 rounded-full";
+	const size = large ? "size-24 sm:size-32" : "size-18 sm:size-22";
+	const frame = `${size} max-w-full shrink-0 rounded-xl`;
 	return item.imageUrl && /^https:\/\//i.test(item.imageUrl) ? (
-		<img src={item.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className={`${size} shrink-0 bg-slate-50 object-cover`} />
+		<img src={item.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className={`${frame} bg-slate-50 object-contain p-1.5`} />
 	) : (
-		<span aria-hidden="true" className={`${size} grid shrink-0 place-items-center bg-brand-50 text-brand-700`}>
-			<Wrench className={large ? "size-8" : "size-6"} />
+		<span aria-hidden="true" className={`${frame} grid place-items-center bg-brand-50 text-brand-700`}>
+			<Wrench className={large ? "size-8" : "size-7"} />
 		</span>
 	);
 }
