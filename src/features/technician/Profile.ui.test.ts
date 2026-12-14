@@ -114,6 +114,7 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 				import { createServerFn } from "@tanstack/react-start";
 				export function getRouteEntry(auth) { return auth.status !== "authenticated" ? auth : { status: "authenticated", user: auth.user, profile: auth.technicianStatus, eligible: auth.canAccessTechnicianDashboard }; }
 				export const getAuthState = createServerFn({ method: "GET" }).handler(async () => globalThis.__technicianUiFixture.auth);
+				export const getSessionStatus = getAuthState;
 			`;
 			if (path.endsWith("/src/server/features/technician/profile-page.ts"))
 				return `

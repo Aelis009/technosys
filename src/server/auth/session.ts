@@ -4,7 +4,7 @@ import {
 	getCookie,
 	setCookie,
 } from "@tanstack/react-start/server";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "../../db/index.ts";
 import { roles, sessions, technicianProfiles, userRoles, users } from "../../db/schema.ts";
@@ -25,6 +25,10 @@ export interface AuthenticatedUser {
 }
 
 export type AppRole = "admin" | "customer" | "technician";
+
+export type SessionState =
+	| { status: "guest"; replacedAccount?: AppRole }
+	| { status: "authenticated"; user: AuthenticatedUser };
 
 export class AuthenticationError extends Error {
 	readonly status = 401;
@@ -70,46 +74,47 @@ export async function createSession(
 	const token = randomBytes(32).toString("base64url");
 	const tokenHash = hashSessionToken(token);
 	const previousToken = getCookie(sessionCookieName);
-	const now = new Date();
-	const expiresAt = new Date(now.getTime() + sessionLifetimeSeconds * 1000);
+	const previousHash = previousToken && /^[A-Za-z0-9_-]{43}$/.test(previousToken)
+		? hashSessionToken(previousToken)
+		: undefined;
 
-	const insert = async (connection: Pick<typeof db, "execute">) => {
-		// Staff login and password reset serialize on the user row. A login
-		// that verified an old hash must not create a session after reset.
-		const result = await connection.execute(sql`
-			insert into ${sessions} ("user_id", "token_hash", "expires_at")
-			select ${users.id}, ${tokenHash}, ${expiresAt.toISOString()}::timestamptz
-			from ${users}
-			where ${users.id} = ${userId} and ${users.isActive}
-			${expectedPasswordHash === undefined ? sql`` : sql`and ${users.passwordHash} = ${expectedPasswordHash} for update`}
-			returning 1
-		`);
-		if (!result.rows.length) {
+	await db.transaction(async (tx) => {
+		// A browser switching accounts can hold a cookie for a different user.
+		// Lock both users in the same order before changing either user's sessions.
+		const owners = previousHash
+			? or(eq(users.id, userId), inArray(users.id, tx.select({ id: sessions.userId })
+				.from(sessions).where(and(eq(sessions.tokenHash, previousHash), isNull(sessions.revokedAt)))))
+			: eq(users.id, userId);
+		const locked = await tx.select({
+			id: users.id,
+			isActive: users.isActive,
+			passwordHash: users.passwordHash,
+		}).from(users).where(owners).orderBy(users.id).for("update");
+		const user = locked.find(({ id }) => id === userId);
+		if (!user?.isActive || (expectedPasswordHash !== undefined && user.passwordHash !== expectedPasswordHash)) {
 			throw new AuthenticationError("This account is not active.");
 		}
-	};
+		const [profile] = await tx.select({ archivedAt: technicianProfiles.archivedAt })
+			.from(technicianProfiles).where(eq(technicianProfiles.userId, userId)).for("update");
+		if (profile?.archivedAt) throw new AuthenticationError("This account is not active.");
 
-	await db.transaction(async (transaction) => {
-			// Serialize technician login with archive; a session cannot be created
-			// after the archive transaction has revoked existing sessions.
-			// Lock the user first, matching password reset and profile mutations.
-			await transaction.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
-			const [profile] = await transaction.select({ archivedAt: technicianProfiles.archivedAt })
-				.from(technicianProfiles).where(eq(technicianProfiles.userId, userId)).for("update");
-			if (profile?.archivedAt) throw new AuthenticationError("This account is not active.");
-			await insert(transaction);
-			if (previousToken && /^[A-Za-z0-9_-]{43}$/.test(previousToken)) {
-			await transaction
+		const now = new Date();
+		await tx.update(sessions)
+			.set({ revokedAt: now, replacedByLogin: sql`${sessions.expiresAt} > ${now.toISOString()}::timestamptz` })
+			.where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
+
+		if (previousHash) {
+			await tx
 				.update(sessions)
 				.set({ revokedAt: now })
-				.where(
-					and(
-						eq(sessions.tokenHash, hashSessionToken(previousToken)),
-						isNull(sessions.revokedAt),
-					),
-				);
-			}
+				.where(and(eq(sessions.tokenHash, previousHash), isNull(sessions.revokedAt)));
+		}
+		await tx.insert(sessions).values({
+			userId,
+			tokenHash,
+			expiresAt: new Date(now.getTime() + sessionLifetimeSeconds * 1000),
 		});
+	});
 
 	setCookie(sessionCookieName, token, {
 		...getSessionCookieOptions(),
@@ -117,13 +122,13 @@ export async function createSession(
 	});
 }
 
-export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
+export async function readSession(): Promise<SessionState> {
 	const token = getCookie(sessionCookieName);
-	if (!token) return null;
+	if (!token) return { status: "guest" };
 
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
 		clearSessionCookie();
-		return null;
+		return { status: "guest" };
 	}
 
 	const now = new Date();
@@ -131,6 +136,8 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
 		db
 			.select({
 				sessionId: sessions.id,
+				revokedAt: sessions.revokedAt,
+				replacedByLogin: sessions.replacedByLogin,
 				id: users.id,
 				name: users.name,
 				email: users.email,
@@ -148,16 +155,20 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
 			.where(
 				and(
 					eq(sessions.tokenHash, hashSessionToken(token)),
-					isNull(sessions.revokedAt),
 					gt(sessions.expiresAt, now),
 				),
 			),
 	);
 	const [user] = rows;
 
-	if (!user) {
+	// Keep the revoked cookie inert until it expires or is replaced at sign-in.
+	// A concurrent API call must not clear the reason before the UI can read it.
+	if (user?.revokedAt && user.replacedByLogin) {
+		return { status: "guest", replacedAccount: user.accountType };
+	}
+	if (!user || user.revokedAt) {
 		clearSessionCookie();
-		return null;
+		return { status: "guest" };
 	}
 
 	if (!user.isActive || (user.accountType === "technician" && user.archivedAt)) {
@@ -166,19 +177,24 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
 			.set({ revokedAt: now })
 			.where(and(eq(sessions.id, user.sessionId), isNull(sessions.revokedAt)));
 		clearSessionCookie();
-		return null;
+		return { status: "guest" };
 	}
 
 	return {
-		id: user.id,
-		name: user.name,
-		email: user.email,
-		mobile: user.mobile,
-		roles: effectiveRoles(
-			user.accountType,
-			rows.map(({ role }) => role),
-		),
+		status: "authenticated",
+		user: {
+			id: user.id,
+			name: user.name,
+			email: user.email,
+			mobile: user.mobile,
+			roles: effectiveRoles(user.accountType, rows.map(({ role }) => role)),
+		},
 	};
+}
+
+export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
+	const session = await readSession();
+	return session.status === "authenticated" ? session.user : null;
 }
 
 export async function requireAuthenticatedUser(): Promise<AuthenticatedUser> {

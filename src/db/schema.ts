@@ -365,10 +365,14 @@ export const sessions = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		replacedByLogin: boolean("replaced_by_login").notNull().default(false),
 		createdAt: createdAt(),
 	},
 	(table) => [
 		uniqueIndex("sessions_token_hash_unique").on(table.tokenHash),
+		uniqueIndex("sessions_one_unrevoked_per_user")
+			.on(table.userId)
+			.where(sql`${table.revokedAt} is null`),
 		index("sessions_user_id_idx").on(table.userId),
 		index("sessions_expires_at_idx").on(table.expiresAt),
 	],

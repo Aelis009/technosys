@@ -34,7 +34,7 @@ test("archived and suspended technician HTTP security with disposable database",
 	await sandbox.query("insert into user_roles(user_id,role_id) select $1::uuid,id from roles where name='technician' union all select $2::uuid,id from roles where name='customer'", [tech, customer]);
 	const token = (ch: string) => ch.repeat(43);
 	const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-	await sandbox.query("insert into sessions(user_id,token_hash,expires_at) values ($1,$3,now()+interval '1 day'),($1,$4,now()+interval '1 day'),($2,$5,now()+interval '1 day')", [tech, customer, hash(token("a")), hash(token("b")), hash(token("c"))]);
+	await sandbox.query("insert into sessions(user_id,token_hash,expires_at,revoked_at) values ($1,$3,now()+interval '1 day',null),($1,$4,now()+interval '1 day',now()),($2,$5,now()+interval '1 day',null)", [tech, customer, hash(token("a")), hash(token("b")), hash(token("c"))]);
 	const client = new pg.Client();
 	Object.assign(client, { query: ({ text, rowMode }: { text: string; rowMode?: "array" }, params: unknown[]) => sandbox.query(text, params ?? [], { rowMode, parsers: { 1184: (v: string) => v } }) });
 	const database = drizzle(client, { schema: { ...schema, ...relations } });
@@ -58,8 +58,9 @@ test("archived and suspended technician HTTP security with disposable database",
 	const staffIds = await ids("/src/server/auth/staffLogin.ts");
 	const resetIds = await ids("/src/server/auth/passwordReset.ts");
 	const logoutIds = await ids("/src/server/features/admin/auth.ts");
-	const authIds = await ids("/src/server/auth/state.ts");
-	assert.deepEqual([profileIds.length, staffIds.length, resetIds.length, logoutIds.length, authIds.length], [3, 1, 3, 2, 1]);
+	const [sessionStatusId, authStateId] = await ids("/src/server/auth/state.ts");
+	assert.deepEqual([profileIds.length, staffIds.length, resetIds.length, logoutIds.length], [3, 1, 3, 2]);
+	assert.ok(sessionStatusId && authStateId);
 	async function post(id: string, data: unknown, cookie = "") {
 		const response = await fetch(new URL(`/_serverFn/${id}`, base), { method: "POST", headers: { origin, cookie, "content-type": "application/json", "x-tsr-serverfn": "true" }, body: JSON.stringify(toJSON({ data })) });
 		return { response, body: await response.text() };
@@ -69,7 +70,7 @@ test("archived and suspended technician HTTP security with disposable database",
 		return { response, body: await response.text() };
 	}
 	const cookie = (ch: string) => `technosys_session=${token(ch)}`;
-	const state = await get(authIds[0], cookie("a"));
+	const state = await get(authStateId, cookie("a"));
 	assert.match(state.body, /suspended/); assert.match(state.body, /Safety review/);
 	const own = await get(profileIds[0], cookie("a")); assert.match(own.body, /Tech/);
 	for (const route of ["/technician/status", "/technician/profile"]) {
@@ -84,6 +85,10 @@ test("archived and suspended technician HTTP security with disposable database",
 	assert.equal(identity.status, 403);
 	const suspendedLogin = await post(staffIds[0], { email: "tech@example.invalid", password });
 	assert.equal(suspendedLogin.response.status, 200); assert.match(suspendedLogin.body, /suspended/);
+	const activeCookie = suspendedLogin.response.headers.getSetCookie().find((value) => value.startsWith("technosys_session="))?.split(";")[0];
+	assert.ok(activeCookie);
+	assert.match((await get(sessionStatusId, cookie("a"))).body, /replacedAccount/);
+	assert.match((await get(authStateId, activeCookie)).body, /authenticated/);
 	const issue = await post(resetIds[0], { email: "tech@example.invalid" }); assert.equal(issue.response.status, 200);
 	assert.equal(shared.__resetSent?.length, 1);
 	const code = shared.__resetSent![0].split(":")[1]; assert.match(code, /^\d{6}$/);
@@ -92,12 +97,13 @@ test("archived and suspended technician HTTP security with disposable database",
 	const proof = envelope.result.proof; assert.match(proof, /^[A-Za-z0-9_-]{43}$/);
 	const logout = await post(logoutIds[1], undefined, cookie("a")); assert.equal(logout.response.status, 200); assert.match(logout.body, /success/);
 	assert.equal((await applyTechnicianControl(database, admin, { technicianId: profile, action: "archive", reason: "Archive" })).success, true);
-	const old = await get(authIds[0], cookie("b")); assert.match(old.body, /guest/);
+	assert.match((await get(authStateId, activeCookie)).body, /guest/);
+	const old = await get(authStateId, cookie("b")); assert.match(old.body, /guest/);
 	assert.ok((await sandbox.query("select revoked_at from sessions where token_hash=$1", [hash(token("b"))])).rows[0].revoked_at);
 	await sandbox.query("insert into sessions(user_id,token_hash,expires_at) values ($1,$2,now()+interval '1 day')", [tech, hash(token("d"))]);
-	assert.match((await get(authIds[0], cookie("d"))).body, /guest/);
+	assert.match((await get(authStateId, cookie("d"))).body, /guest/);
 	assert.ok((await sandbox.query("select revoked_at from sessions where token_hash=$1", [hash(token("d"))])).rows[0].revoked_at);
-	const customerState = await get(authIds[0], cookie("c")); assert.match(customerState.body, /customer/); assert.match(customerState.body, /Customer/);
+	const customerState = await get(authStateId, cookie("c")); assert.match(customerState.body, /customer/); assert.match(customerState.body, /Customer/);
 	const login = await post(staffIds[0], { email: "tech@example.invalid", password });
 	assert.match(login.body, /Invalid email or password/);
 	const complete = await post(resetIds[2], { email: "tech@example.invalid", proof, password: "Another-Synthetic-Password-123" });

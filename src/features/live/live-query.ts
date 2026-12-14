@@ -13,7 +13,12 @@ declare module "@tanstack/react-query" {
 	}
 }
 
-export function accountScope(auth: AuthState) {
+export function accountScope(
+	auth: Exclude<AuthState, { status: "authenticated" }> | {
+		status: "authenticated";
+		user: Pick<Extract<AuthState, { status: "authenticated" }>["user"], "id" | "roles">;
+	},
+) {
 	return auth.status === "authenticated"
 		? `${auth.user.id}:${[...auth.user.roles].sort().join(",")}`
 		: null;

@@ -1,8 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useEffectEvent, useRef } from "react";
+import { Toast } from "#/components/ui/Toast";
+import { useToast } from "#/components/ui/useToast";
 import { isLiveTopic, type LiveTopic } from "#/lib/live-topics";
-import { getAuthState, type AuthState } from "#/server/auth/state";
+import { getSessionStatus, type AuthState } from "#/server/auth/state";
 import { connectLiveEvents } from "./event-stream";
 import { accountScope, refreshLiveQueries } from "./live-query";
 
@@ -44,16 +46,32 @@ export function useLiveUpdates(topics: readonly LiveTopic[], refresh: () => unkn
 function RecheckSession() {
 	const router = useRouter();
 	const client = useQueryClient();
+	const { toast, notify, dismissToast } = useToast();
+	const replaced = useRouterState({ select: (state) => {
+		const auth = state.matches[0]?.context.auth as AuthState | undefined;
+		return auth?.status === "guest" && Boolean(auth.replacedAccount);
+	} });
+	useEffect(() => {
+		if (replaced) notify("error", "Your account was signed in elsewhere. Please sign in again.");
+	}, [notify, replaced]);
+
 	useLiveUpdates(sessionTopics, async () => {
 		const previous = router.state.matches[0]?.context.auth as AuthState | undefined;
-		if (!previous) return;
-		const latest = await getAuthState();
-		if (latest.status !== "unavailable" && accountScope(previous) !== accountScope(latest)) {
-			client.removeQueries({ queryKey: ["account"] });
+		if (previous?.status !== "authenticated") return;
+		const latest = await getSessionStatus();
+		if (router.state.matches[0]?.context.auth !== previous || accountScope(previous) === accountScope(latest)) return;
+
+		client.removeQueries({ queryKey: ["account"] });
+		if (latest.status === "guest" && latest.replacedAccount) {
+			await router.navigate({
+				to: latest.replacedAccount === "customer" ? "/customer/login" : "/technician/login",
+				replace: true,
+			});
+		} else {
 			await router.invalidate();
 		}
-	}, false);
-	return null;
+	});
+	return <Toast message={toast} onDismiss={dismissToast} />;
 }
 
 export function LiveUpdates({ children }: { children: ReactNode }) {
@@ -97,7 +115,7 @@ export function LiveUpdates({ children }: { children: ReactNode }) {
 			if (!connected && document.visibilityState !== "hidden") queue("fallback");
 		}, 3000);
 		function onVisible() {
-			if (document.visibilityState === "visible" && !connected) queue("fallback");
+			if (document.visibilityState === "visible") queue(connected ? "session" : "fallback");
 		}
 		document.addEventListener("visibilitychange", onVisible);
 		return () => {

@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { eq, sql } from "drizzle-orm";
 import type { technicianProfiles } from "../../db/schema.ts";
 import type { PendingReviewCounts } from "../features/admin/pending-reviews.server.ts";
-import type { AuthenticatedUser } from "./session.ts";
+import type { AuthenticatedUser, SessionState } from "./session.ts";
 
 type SessionTechnicianStatus = Pick<
 	typeof technicianProfiles.$inferSelect,
@@ -15,7 +15,7 @@ type TechnicianEntryProfile = SessionTechnicianStatus & {
 };
 
 export type AuthState =
-	| { status: "guest" }
+	| Extract<SessionState, { status: "guest" }>
 	| { status: "unavailable" }
 	| {
 			status: "authenticated";
@@ -36,17 +36,27 @@ export function getRouteEntry(auth: AuthState) {
 	};
 }
 
+export const getSessionStatus = createServerFn({ method: "GET" }).handler(async () => {
+	const { setResponseHeader } = await import("@tanstack/react-start/server");
+	setResponseHeader("Cache-Control", "private, no-store");
+	const { readSession } = await import("./session.ts");
+	const session = await readSession();
+	if (session.status === "guest") return session;
+	const { id, roles } = session.user;
+	return { status: "authenticated" as const, user: { id, roles } };
+});
+
 export const getAuthState = createServerFn({ method: "GET" }).handler(
 	async (): Promise<AuthState> => {
 		const { setResponseHeader } = await import("@tanstack/react-start/server");
 		setResponseHeader("Cache-Control", "private, no-store");
 		try {
-			const { getCurrentUser } = await import("./session.ts");
+			const { readSession } = await import("./session.ts");
 			const { measure } = await import("../performance.server.ts");
-			const currentUser = await measure("auth.current-user", getCurrentUser);
-			if (!currentUser) return { status: "guest" };
+			const session = await measure("auth.current-user", readSession);
+			if (session.status === "guest") return session;
 
-			const { id, name, roles } = currentUser;
+			const { id, name, roles } = session.user;
 			const isTechnician = roles.includes("technician");
 			const isCustomerOnly =
 				roles.includes("customer") && !roles.includes("admin") && !isTechnician;
