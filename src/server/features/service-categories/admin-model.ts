@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { rupeesToPaise } from "#/lib/rupees";
 
-export const categoryPageSize = 20;
+export const categoryPageSize = 10;
 export const maxCategoryImageBytes = 5 * 1024 * 1024;
 export const maxCategoryDescriptionLength = 4000;
 
