@@ -20,6 +20,7 @@ export function listTechnicianSubcategoryServices(database: Database, technician
 	return database.select({
 		id: subcategories.id,
 		name: subcategories.name,
+		imageUrl: subcategories.imageUrl,
 		categoryName: categories.name,
 		description: subcategories.description,
 		serviceChargePaise: subcategories.serviceChargePaise,

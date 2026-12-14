@@ -42,8 +42,10 @@ test("full migration chain and actual service request transactions", { skip: pgl
 	assert.deepEqual(legacy, { price: "350.00", service_charge_paise: 9900, coins_required: "2.50" });
 	const [unconfigured] = (await sandbox.query("select service_charge_paise from sub_service_categories where id=$1", [unapprovedService])).rows;
 	assert.equal(unconfigured.service_charge_paise, null);
+	const imageUrl = "https://catalog.example.invalid/fan.png";
+	await sandbox.query("update sub_service_categories set image_url=$2 where id=$1", [fan, imageUrl]);
 	const offerings = () => listTechnicianSubcategoryServices(db, tech);
-	assert.deepEqual((await offerings()).map((row) => [row.id, row.isEnabled, row.serviceChargePaise]), [[fan, true, 9900]]);
+	assert.deepEqual((await offerings()).map((row) => [row.id, row.isEnabled, row.serviceChargePaise, row.imageUrl]), [[fan, true, 9900, imageUrl]]);
 	const save = (user: string, subcategoryId: string, isEnabled: boolean) =>
 		saveTechnicianSubcategoryService(db, user, saveSubcategoryServiceSchema.parse({ subcategoryId, isEnabled }));
 	assert.equal(saveSubcategoryServiceSchema.safeParse({ subcategoryId: fan, isEnabled: true, price: "250" }).success, false);

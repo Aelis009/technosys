@@ -5,11 +5,13 @@ export function Pagination({
 	totalItems,
 	pageSize,
 	onPageChange,
+	label = "Pagination",
 }: {
 	page: number;
 	totalItems: number;
 	pageSize: number;
 	onPageChange: (page: number) => void;
+	label?: string;
 }) {
 	const pages = Math.max(1, Math.ceil(totalItems / pageSize));
 	const current = Math.min(Math.max(page, 1), pages);
@@ -17,7 +19,7 @@ export function Pagination({
 	const last = Math.min(current * pageSize, totalItems);
 	return (
 		<nav
-			aria-label="Pagination"
+			aria-label={label}
 			className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600"
 		>
 			<p aria-live="polite">

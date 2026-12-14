@@ -554,57 +554,62 @@ function TechnicianProfile() {
 							)}
 						</div>
 					</section>
-
-					{services ? (
-						<ServiceRequests
-							data={services}
-							refresh={async () => {
-								await refetch();
-							}}
-							notify={notify}
-						/>
-					) : (
-						<section className={cardClass}>
-							<SectionHeading icon={Wrench} title="My Services" />
-							<p role="alert" className="text-sm text-rose-700">
-								Services are temporarily unavailable.
-							</p>
-						</section>
-					)}
-					{bank ? (
-						<BankEditor
-							bank={bank}
-							refresh={async () => {
-								await refetch();
-							}}
-							notify={notify}
-							editable={!suspended}
-						/>
-					) : (
-						<section className={cardClass}>
-							<SectionHeading icon={Landmark} title="Bank Details" />
-							<p role="alert" className="text-sm text-rose-700">
-								Bank details are temporarily unavailable.
-							</p>
-						</section>
-					)}
-					{identities ? (
-						<IdentityEditor
-							changes={identities}
-							refresh={async () => {
-								await refetch();
-							}}
-							notify={notify}
-							editable={!suspended}
-						/>
-					) : (
-						<section className={cardClass}>
-							<SectionHeading icon={IdCard} title="Identity Proof" />
-							<p role="alert" className="text-sm text-rose-700">
-								Identity replacement history is temporarily unavailable.
-							</p>
-						</section>
-					)}
+				</div>
+				<div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-2 lg:gap-6">
+					<div className="grid min-w-0 gap-5 lg:gap-6">
+						{services ? (
+							<ServiceRequests
+								data={services}
+								refresh={async () => {
+									await refetch();
+								}}
+								notify={notify}
+							/>
+						) : (
+							<section className={cardClass}>
+								<SectionHeading icon={Wrench} title="My Services" />
+								<p role="alert" className="text-sm text-rose-700">
+									Services are temporarily unavailable.
+								</p>
+							</section>
+						)}
+					</div>
+					<div className="grid min-w-0 gap-5 lg:gap-6">
+						{bank ? (
+							<BankEditor
+								bank={bank}
+								refresh={async () => {
+									await refetch();
+								}}
+								notify={notify}
+								editable={!suspended}
+							/>
+						) : (
+							<section className={cardClass}>
+								<SectionHeading icon={Landmark} title="Bank Details" />
+								<p role="alert" className="text-sm text-rose-700">
+									Bank details are temporarily unavailable.
+								</p>
+							</section>
+						)}
+						{identities ? (
+							<IdentityEditor
+								changes={identities}
+								refresh={async () => {
+									await refetch();
+								}}
+								notify={notify}
+								editable={!suspended}
+							/>
+						) : (
+							<section className={cardClass}>
+								<SectionHeading icon={IdCard} title="Identity Proof" />
+								<p role="alert" className="text-sm text-rose-700">
+									Identity replacement history is temporarily unavailable.
+								</p>
+							</section>
+						)}
+					</div>
 				</div>
 				{logout.error ? (
 					<p role="alert" className="text-sm text-rose-700">

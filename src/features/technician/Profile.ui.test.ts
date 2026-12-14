@@ -78,6 +78,14 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 						createdAt: new Date("2026-03-01T00:00:00.000Z"),
 						reviewedAt: new Date("2026-03-02T00:00:00.000Z"),
 					},
+					...Array.from({ length: 5 }, (_, index) => ({
+						id: `history-${index + 2}`,
+						name: `Requested category ${index + 2}`,
+						status: "rejected",
+						reason: null,
+						createdAt: new Date("2026-02-01T00:00:00.000Z"),
+						reviewedAt: new Date("2026-02-02T00:00:00.000Z"),
+					})),
 				],
 				assigned: [
 					{
@@ -87,7 +95,16 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 						disabledReason: null,
 					},
 				],
-				subcategoryServices: [],
+				subcategoryServices: Array.from({ length: 20 }, (_, index) => ({
+					id: `subcategory-${index + 1}`,
+					name: `Electrical service ${index + 1}`,
+					categoryName: "Electrical",
+					imageUrl: null,
+					description: "Additional details for this service.",
+					serviceChargePaise: 30000,
+					coinsRequired: "3.00",
+					isEnabled: true,
+				})),
 				eligible: true,
 				available: [{ id: serviceId, name: "Carpentry" }],
 			},
@@ -336,6 +353,23 @@ test("technician profile is responsive and profile actions use in-page dialogs",
 		assert.match(text, /My Services/);
 		assert.match(text, /Bank Details/);
 		assert.match(text, /Identity Proof/);
+		const subcategoryPages = `document.querySelector('nav[aria-label="Subcategory pagination"]')`;
+		const requestPages = `document.querySelector('nav[aria-label="Request history pagination"]')`;
+		assert.match(await evaluate(`${subcategoryPages}.innerText`), /Page 1 of 5/);
+		assert.match(await evaluate(`${requestPages}.innerText`), /Page 1 of 2/);
+		await clickButton("Next", subcategoryPages);
+		await waitFor(`${subcategoryPages}.innerText.includes('Page 2 of 5')`);
+		assert.match(await evaluate("document.querySelector('#my-services-heading').closest('section').innerText"), /Electrical service 5/);
+		assert.match(await evaluate(`${requestPages}.innerText`), /Page 1 of 2/);
+		await clickButton("Next", requestPages);
+		await waitFor(`${requestPages}.innerText.includes('Page 2 of 2')`);
+		assert.match(await evaluate("document.querySelector('#service-request-history-heading').closest('section').innerText"), /Requested category 6/);
+		assert.match(await evaluate(`${subcategoryPages}.innerText`), /Page 2 of 5/);
+		assert.equal(await evaluate(`(() => {
+			const bank = document.querySelector('#bank-details-heading').closest('section');
+			const identity = document.querySelector('#identity-proof-heading').closest('section');
+			return bank.nextElementSibling === identity && bank.getBoundingClientRect().left === identity.getBoundingClientRect().left;
+		})()`), true);
 		assert.match(text, /•••• •••• •••• 4812/);
 		assert.match(text, /Technician account/i);
 		assert.match(text, /Logout/);
