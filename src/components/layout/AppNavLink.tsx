@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { useRef } from "react";
 import type { NavItem } from "./navigation";
+import { ServiceCatalogLink } from "./ServiceCatalogLink";
 
 interface AppNavLinkProps {
 	item: NavItem;
@@ -128,6 +129,18 @@ export function AppNavLink({
 			) : null}
 		</>
 	);
+
+	if (item.to === "/" && item.hash === "services") {
+		return (
+			<ServiceCatalogLink
+				className={className}
+				current={isActive}
+				onNavigate={onNavigate}
+			>
+				{content}
+			</ServiceCatalogLink>
+		);
+	}
 
 	if (item.hash && location.pathname === item.to) {
 		return (

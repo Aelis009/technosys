@@ -525,8 +525,7 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 
 	await first.page.getByRole("button", { name: "I Have Arrived", exact: true }).click();
 	const earlyArrival = first.page.getByRole("dialog", { name: "Verify arrival" });
-	await earlyArrival.getByRole("button", { name: "Send code by email" }).click();
-	await first.page.getByText("Verification opens 30 minutes before the scheduled start time (IST).", { exact: true }).waitFor();
+	await earlyArrival.getByText("Verification opens 30 minutes before the scheduled start time (IST).", { exact: true }).waitFor();
 	assert.equal(bookingEmails.length, 0);
 	await earlyArrival.getByRole("button", { name: "Close modal" }).click();
 
@@ -539,10 +538,10 @@ test("booking browser journey verifies dispatch, payment, participant privacy, c
 	await bookedSlot.getByText("Elapsed · Reserved", { exact: true }).waitFor();
 
 	async function verifyEmailedCode(stage: "arrival" | "completion", index: number) {
+		const startedSend = performance.now();
 		await first.page.getByRole("button", { name: stage === "arrival" ? "I Have Arrived" : "Verify completion", exact: true }).click();
 		const modal = first.page.getByRole("dialog", { name: `Verify ${stage}` });
-		const startedSend = performance.now();
-		await modal.getByRole("button", { name: "Send code by email" }).click();
+		if (stage === "completion") await modal.getByRole("button", { name: "Send code by email" }).click();
 		await modal.getByRole("button", { name: /^Send again in/ }).waitFor();
 		recordTiming(`Send ${stage} code → mocked email accepted`, startedSend);
 		const email = bookingEmails[index];

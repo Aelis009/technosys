@@ -1,3 +1,4 @@
+import { ServiceCatalogLink } from "#/components/layout/ServiceCatalogLink";
 import { buttonVariants } from "#/components/ui/Button";
 import { Card } from "#/components/ui/Card";
 import { SectionHeading } from "#/components/ui/SectionHeading";
@@ -18,15 +19,14 @@ export function CustomerBenefitsSection() {
 					<li>Browse available service categories without signing in.</li>
 					<li>Use category descriptions to identify the help you need.</li>
 				</ul>
-				<a
-					href="#services"
+				<ServiceCatalogLink
 					className={buttonVariants({
 						variant: "outline",
 						className: "mt-auto",
 					})}
 				>
 					Browse the catalog
-				</a>
+				</ServiceCatalogLink>
 			</Card>
 		</section>
 	);

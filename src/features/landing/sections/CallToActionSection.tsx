@@ -1,3 +1,4 @@
+import { ServiceCatalogLink } from "#/components/layout/ServiceCatalogLink";
 import { buttonVariants } from "#/components/ui/Button";
 
 export function CallToActionSection() {
@@ -14,12 +15,11 @@ export function CallToActionSection() {
 					</p>
 				</div>
 				<div className="flex shrink-0 flex-wrap gap-3">
-					<a
-						href="#services"
+					<ServiceCatalogLink
 						className={buttonVariants({ variant: "outline" })}
 					>
 						Explore services
-					</a>
+					</ServiceCatalogLink>
 					<a
 						href="#technicians"
 						className={buttonVariants({ variant: "secondary" })}

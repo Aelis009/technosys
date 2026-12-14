@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Camera, Check, CheckCircle2, Circle, Home, Mail, MapPin, Pencil, Plus, ShieldCheck, Smartphone, Trash2, UserRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button, FormField, Modal, TextInput } from "#/components/ui";
+import { OtpInput } from "#/components/ui/OtpInput";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { useLiveUpdates } from "#/features/live/LiveUpdates";
@@ -183,7 +184,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
 						{message("email-send")}
 					</form>
 					{sentEmail && <form className="mt-4 space-y-3 border-t border-slate-100 pt-4" onSubmit={(e) => { e.preventDefault(); void run("email-verify", ["email"], async () => { await verifyEmail({ data: { email: sentEmail, code } }); setSentEmail(""); setEmail(""); setCode(""); }, "Invoice email verified."); }}>
-						<FormField id="invoice-code" label="Verification code" hint={`Sent to ${sentEmail}`}><TextInput id="invoice-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={emailBusy} value={code} onChange={(e) => setCode(e.target.value)} /></FormField>
+						<FormField id="invoice-code" label="Verification code" hint={`Sent to ${sentEmail}`}><OtpInput id="invoice-code" required disabled={emailBusy} value={code} onChange={setCode} /></FormField>
 						<Button type="submit" isLoading={pending["email-verify"]} disabled={!!pending["email-send"]}>Verify email</Button>
 					</form>}
 					<div className="mt-3">{message("email-verify")}</div>

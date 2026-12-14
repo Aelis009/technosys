@@ -59,9 +59,14 @@ export async function sendVisitCode(
 		if ((input.stage === "arrival") === Boolean(booking.arrivedAt)) return { status: "closed" as const };
 		if (!booking.emailVerified || !booking.email) return { status: "email-unavailable" as const };
 		const key = and(eq(codes.requestId, input.requestId), eq(codes.stage, input.stage));
-		const [previous] = await tx.select({ createdAt: codes.createdAt }).from(codes).where(key);
+		const [previous] = await tx.select({
+			createdAt: codes.createdAt, sentAt: codes.sentAt, outcome: codes.outcome, attempts: codes.attempts,
+		}).from(codes).where(key);
 		const retryAt = (previous?.createdAt.getTime() ?? 0) + visitCodeResendSeconds * 1000;
-		if (retryAt > now.getTime()) return { status: "cooldown" as const, retryAt };
+		if (previous && retryAt > now.getTime()) return {
+			status: "cooldown" as const, retryAt,
+			codeAvailable: Boolean(previous.sentAt) && previous.attempts < maxAttempts && previous.outcome === outcome,
+		};
 		const values = {
 			issueId, outcome, attempts: 0, createdAt: now, sentAt: null,
 			expiresAt: new Date(now.getTime() + visitCodeMinutes * 60_000),

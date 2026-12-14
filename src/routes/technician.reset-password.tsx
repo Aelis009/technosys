@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Button } from "#/components/ui/Button";
 import { FormField, TextInput } from "#/components/ui/FormField";
+import { OtpInput } from "#/components/ui/OtpInput";
 import { AuthPageCard } from "#/features/auth/AuthPageCard";
 import {
 	requestStaffPasswordReset,
@@ -129,13 +130,9 @@ function StaffPasswordReset() {
 							six-digit code to it. Check your inbox and spam folder.
 						</output>
 						<FormField id="reset-code" label="Email code" required>
-							<TextInput
+							<OtpInput
 								id="reset-code"
 								name="code"
-								inputMode="numeric"
-								autoComplete="one-time-code"
-								maxLength={6}
-								pattern="[0-9]{6}"
 								required
 							/>
 						</FormField>

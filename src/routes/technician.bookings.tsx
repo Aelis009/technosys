@@ -162,7 +162,7 @@ function BookingList({ initial, view }: { initial: Rows | null; view: BookingVie
 					})}
 				</ul>
 			)}
-			{visit && action && <VisitCodeDialog requestId={visit.id} stage={action.stage}
+			{visit && action && <VisitCodeDialog key={`${visit.id}:${action.stage}`} requestId={visit.id} stage={action.stage}
 				close={() => setAction(undefined)} refresh={() => void refetch()} notify={notify} />}
 		</>
 	);

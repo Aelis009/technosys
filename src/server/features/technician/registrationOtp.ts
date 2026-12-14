@@ -16,13 +16,18 @@ export const requestRegistrationOtp = createServerFn({ method: "POST" })
 			.parse(raw),
 	)
 	.handler(async ({ data }) => {
-		const { requireRegistrationCloudinary } = await import("./registration.ts");
+		const { db } = await import("../../../db/index.ts");
+		const { findTechnicianMobile, requireRegistrationCloudinary } = await import("./registration.ts");
+		const [existing] = await findTechnicianMobile(db, data.mobile);
+		if (existing) return { status: "mobile-taken" as const };
+
 		await requireRegistrationCloudinary();
 		const { requestOtp } = await import("../../auth/otp.ts");
-		return requestOtp({
+		const result = await requestOtp({
 			mobile: data.mobile,
 			purpose: "technician_mobile_verify",
 		});
+		return { ...result, status: "sent" as const };
 	});
 
 export const verifyRegistrationOtp = createServerFn({ method: "POST" })

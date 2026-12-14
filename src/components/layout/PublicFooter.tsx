@@ -1,7 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { BrandLogo } from "../ui/BrandLogo";
+import { ServiceCatalogLink } from "./ServiceCatalogLink";
 
-export function PublicFooter() {
+export function PublicFooter({ showTechnicianRegistration = true }: {
+	showTechnicianRegistration?: boolean;
+}) {
 	const currentYear = new Date().getFullYear();
 
 	return (
@@ -32,12 +35,9 @@ export function PublicFooter() {
 								</Link>
 							</li>
 							<li>
-								<a
-									href="/#services"
-									className="transition-colors hover:text-white"
-								>
+								<ServiceCatalogLink className="transition-colors hover:text-white">
 									Services
-								</a>
+								</ServiceCatalogLink>
 							</li>
 							<li>
 								<a
@@ -79,7 +79,7 @@ export function PublicFooter() {
 									Technician login
 								</Link>
 							</li>
-							<li>
+							{showTechnicianRegistration && <li>
 								<Link
 									to="/technician/register"
 									preload={false}
@@ -87,7 +87,7 @@ export function PublicFooter() {
 								>
 									Technician registration
 								</Link>
-							</li>
+							</li>}
 						</ul>
 					</div>
 

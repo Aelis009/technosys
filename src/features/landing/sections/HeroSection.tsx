@@ -1,3 +1,4 @@
+import { ServiceCatalogLink } from "#/components/layout/ServiceCatalogLink";
 import { buttonVariants } from "#/components/ui/Button";
 
 export function HeroSection() {
@@ -22,9 +23,9 @@ export function HeroSection() {
 						customers and skilled technicians together.
 					</p>
 					<div className="mt-8 flex flex-wrap gap-3">
-						<a href="#services" className={buttonVariants({ size: "lg" })}>
+						<ServiceCatalogLink className={buttonVariants({ size: "lg" })}>
 							Explore services <span aria-hidden="true">↓</span>
-						</a>
+						</ServiceCatalogLink>
 						<a
 							href="#technicians"
 							className={buttonVariants({ variant: "outline", size: "lg" })}

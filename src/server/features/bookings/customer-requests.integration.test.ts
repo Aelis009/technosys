@@ -284,7 +284,10 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	assert.deepEqual(await sendVisitCode(db, tech, arrival, keySecret, mail, originalVisitClock), { status: "sent" });
 	assert.equal(emails[0].destination, "customer@example.invalid");
 	assert.match(emails[0].subject, /arrival/);
-	assert.equal((await sendVisitCode(db, tech, arrival, keySecret, mail, originalVisitClock)).status, "cooldown");
+	const reopenedArrival = await sendVisitCode(db, tech, arrival, keySecret, mail, originalVisitClock);
+	assert.equal(reopenedArrival.status, "cooldown");
+	assert.equal(reopenedArrival.status === "cooldown" && reopenedArrival.codeAvailable, true);
+	assert.equal(emails.length, 1);
 	assert.deepEqual(await listRescheduleHours(db, otherCustomer, replacement.id, input.date, lateClock()), { ok: false });
 	assert.deepEqual(await listRescheduleHours(db, customer, replacement.id, input.date, lateClock()), { ok: true, hours: [15] });
 	const reschedule = { ...chatBooking, date: input.date, hour: 15, expectedDate: input.date, expectedHour: 12 };
@@ -310,6 +313,9 @@ test("booking coverage, offer fan-out, reservation expiry, checkout and refunds"
 	assert.deepEqual(await sendVisitCode(db, tech, completion, keySecret, mail, visitClock), { status: "sent" });
 	assert.equal(emails[2].destination, "customer@example.invalid");
 	assert.match(emails[2].subject, /visit-only completion/);
+	const changedOutcome = await sendVisitCode(db, tech, { ...completion, outcome: "completed" }, keySecret, mail, visitClock);
+	assert.equal(changedOutcome.status, "cooldown");
+	assert.equal(changedOutcome.status === "cooldown" && changedOutcome.codeAvailable, false);
 	assert.equal(await verifyVisitCode(db, tech, { ...completion, outcome: "completed", code: emails[2].code }, keySecret, visitClock), "outcome-mismatch");
 	assert.equal(await verifyVisitCode(db, tech, { ...completion, code: emails[2].code }, keySecret, visitClock), "verified");
 	assert.deepEqual((await sandbox.query("select number from booking_invoices where request_id=$1", [replacement.id])).rows, []);

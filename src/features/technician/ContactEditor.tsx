@@ -1,7 +1,8 @@
 import { Mail, Phone, ShieldCheck } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Modal } from "#/components/ui/Modal";
+import { OtpInput } from "#/components/ui/OtpInput";
 import {
 	requestTechnicianContactChange,
 	verifyTechnicianContactChange,
@@ -24,6 +25,7 @@ export function ContactEditor({
 	refresh: () => Promise<void>;
 	editable?: boolean;
 }) {
+	const codeId = useId();
 	const [editing, setEditing] = useState(false);
 	const [target, setTarget] = useState("");
 	const [password, setPassword] = useState("");
@@ -229,18 +231,16 @@ export function ContactEditor({
 									Development code: <strong>{devOtp}</strong>
 								</p>
 							) : null}
-							<label className="block text-sm font-medium text-slate-700">
-								Six-digit code
-								<input
-									inputMode="numeric"
-									autoComplete="one-time-code"
+							<div className="space-y-1.5">
+								<label htmlFor={codeId} className="block text-sm font-medium text-slate-700">
+									Six-digit code
+								</label>
+								<OtpInput
+									id={codeId}
 									value={code}
-									onChange={(event) => setCode(event.target.value)}
-									maxLength={6}
-									pattern="[0-9]{6}"
-									className="mt-1.5 block min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-base tracking-[0.3em] text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
+									onChange={setCode}
 								/>
-							</label>
+							</div>
 							<Button
 								type="submit"
 								isLoading={busy === "verify"}

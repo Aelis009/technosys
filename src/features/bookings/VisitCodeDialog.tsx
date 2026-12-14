@@ -1,6 +1,7 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Modal } from "#/components/ui/Modal";
+import { OtpInput } from "#/components/ui/OtpInput";
 import { requestBookingVisitCode, verifyBookingVisitCode } from "#/server/features/bookings/booking-visit";
 import { type VisitOutcome, type VisitStage, visitCodeResendSeconds } from "#/server/features/bookings/booking-visit-model";
 
@@ -29,6 +30,14 @@ export function VisitCodeDialog({ requestId, stage, close, refresh, notify }: {
 	const [error, setError] = useState("");
 	const [sent, setSent] = useState(false);
 	const [remaining, setRemaining] = useState(0);
+	const requestedArrival = useRef(false);
+	const sendArrival = useEffectEvent(() => void send());
+	useEffect(() => {
+		if (stage !== "arrival" || requestedArrival.current) return;
+		requestedArrival.current = true;
+		sendArrival();
+	}, [stage]);
+
 	useEffect(() => {
 		if (remaining <= 0) return;
 		const timer = window.setTimeout(() => setRemaining((seconds) => Math.max(0, seconds - 1)), 1000);
@@ -48,9 +57,14 @@ export function VisitCodeDialog({ requestId, stage, close, refresh, notify }: {
 				notify("success", "Code sent to the customer’s verified email.");
 			} else if (result.status === "cooldown") {
 				setRemaining(Math.max(1, Math.ceil((result.retryAt - Date.now()) / 1000)));
+				if (result.codeAvailable) {
+					setSent(true);
+					setSentOutcome(stage === "completion" ? outcome : undefined);
+				}
 			} else {
 				if (result.status === "send-failed") setRemaining(visitCodeResendSeconds);
-				notify("error", failures[result.status]);
+				if (result.status === "send-failed") notify("error", failures[result.status]);
+				else setError(failures[result.status]);
 			}
 		} catch {
 			notify("error", "The code couldn’t be sent. Try again.");
@@ -61,7 +75,7 @@ export function VisitCodeDialog({ requestId, stage, close, refresh, notify }: {
 
 	async function verify(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (busy) return;
+		if (busy || !sent || outcomeChanged) return;
 		if (!/^\d{6}$/.test(code.trim())) {
 			setError("Enter the 6-digit code.");
 			return;
@@ -103,17 +117,18 @@ export function VisitCodeDialog({ requestId, stage, close, refresh, notify }: {
 					</select>
 				</label>
 			)}
-			<div>
-				<Button type="button" size="sm" variant="outline" isLoading={busy === "send"} disabled={busy === "verify" || remaining > 0}
-					onClick={() => void send()}>{remaining > 0 ? `Send again in ${remaining}s` : sent ? "Resend code by email" : "Send code by email"}</Button>
-				{outcomeChanged && <p className="mt-2 text-sm text-slate-600">Send a new code for the changed outcome before verifying.</p>}
-			</div>
-			<label className="block text-sm font-semibold">6-digit code
-				<input className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 tracking-wide" inputMode="numeric"
-					autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => { setCode(event.currentTarget.value); setError(""); }} />
-			</label>
+			{(stage === "arrival" || sent) && (
+				<OtpInput aria-label="6-digit code" value={code} readOnly={Boolean(busy)} required
+					onChange={(value) => { setCode(value); setError(""); }} />
+			)}
+			{outcomeChanged && <p className="text-sm text-slate-600">Send a new code for the changed outcome before verifying.</p>}
 			{error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-			<Button type="submit" size="sm" isLoading={busy === "verify"} disabled={busy === "send" || outcomeChanged}>Verify code</Button>
+			<div className="flex flex-wrap gap-2">
+				{(stage === "arrival" || sent) && <Button type="submit" size="sm" isLoading={busy === "verify"}
+					disabled={busy === "send" || !sent || outcomeChanged || code.length !== 6}>Verify code</Button>}
+				<Button type="button" size="sm" variant="outline" isLoading={busy === "send"} disabled={busy === "verify" || remaining > 0}
+					onClick={() => void send()}>{busy === "send" ? "Sending code…" : remaining > 0 ? `Send again in ${remaining}s` : sent ? "Resend code by email" : "Send code by email"}</Button>
+			</div>
 		</form>
 	</Modal>;
 }

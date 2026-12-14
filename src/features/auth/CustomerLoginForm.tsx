@@ -2,6 +2,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { type FormEvent, useState } from "react";
 import { Button, FormField, TextInput } from "#/components/ui";
+import { OtpInput } from "#/components/ui/OtpInput";
 import type { AuthState } from "#/server/auth/state";
 import {
 	requestCustomerLoginOtp,
@@ -98,15 +99,11 @@ export function CustomerLoginForm({ booking }: { booking?: { category: string; s
 			{sent ? (
 				<>
 					<FormField id="otp" label="One-time password" required>
-						<TextInput
+						<OtpInput
 							id="otp"
-							inputMode="numeric"
-							autoComplete="one-time-code"
 							value={otp}
-							onChange={(event) => setOtp(event.target.value)}
+							onChange={setOtp}
 							required
-							pattern="[0-9]{6}"
-							maxLength={6}
 						/>
 					</FormField>
 					{devOtp ? (

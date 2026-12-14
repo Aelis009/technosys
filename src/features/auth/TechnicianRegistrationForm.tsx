@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { type ComponentProps, type FormEvent, useState } from "react";
 import { Button, FormField, TextInput } from "#/components/ui";
+import { Toast } from "#/components/ui/Toast";
+import { useToast } from "#/components/ui/useToast";
 import type {
 	AddressFields,
 	AddressLookup,
@@ -129,6 +131,7 @@ export function TechnicianRegistrationForm({
 }) {
 	const requestOtp = useServerFn(requestRegistrationOtp);
 	const verifyOtp = useServerFn(verifyRegistrationOtp);
+	const { toast, notify, dismissToast } = useToast();
 	const [feedback, setFeedback] = useState("");
 	const [otpFeedback, setOtpFeedback] = useState("");
 	const [dialogFeedback, setDialogFeedback] = useState("");
@@ -179,17 +182,24 @@ export function TechnicianRegistrationForm({
 		setOtpFeedback("");
 		setDialogFeedback("");
 		try {
-			const { devOtp } = await requestOtp({ data: { mobile } });
+			const result = await requestOtp({ data: { mobile } });
+			if (result.status === "mobile-taken") {
+				setOtpMobile("");
+				setShowOtp(false);
+				setOtpFeedback("A technician account already uses this mobile number. Sign in or use a different number.");
+				return;
+			}
+			const { devOtp } = result;
 			setOtpMobile(mobile);
+			setShowOtp(true);
 			setResendAt(Date.now() + 60_000);
 			setOtpFeedback(
 				devOtp ? `Development OTP: ${devOtp}` : "OTP sent to your mobile.",
 			);
 			if (devOtp) setDialogFeedback(`Development OTP: ${devOtp}`);
+			else notify("success", "OTP sent to your mobile.");
 		} catch {
-			const message = "Could not send OTP. Please wait a moment and try again.";
-			setOtpFeedback(message);
-			setDialogFeedback(message);
+			notify("error", "Could not send OTP. Please wait a moment and try again.");
 		} finally {
 			setBusy(null);
 		}
@@ -208,8 +218,9 @@ export function TechnicianRegistrationForm({
 			setVerificationToken(result.token);
 			setOtpFeedback("Mobile number verified.");
 			setShowOtp(false);
+			notify("success", "Mobile number verified.");
 		} catch {
-			setDialogFeedback("Could not verify the code. Please try again.");
+			notify("error", "Could not verify the code. Please try again.");
 		} finally {
 			setBusy(null);
 		}
@@ -259,6 +270,7 @@ export function TechnicianRegistrationForm({
 
 	return (
 		<div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+			<Toast message={toast} onDismiss={dismissToast} />
 			<div className="grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg md:grid-cols-[2fr_3fr]">
 				<aside className="flex flex-col items-center justify-center gap-5 bg-linear-to-br from-indigo-600 to-fuchsia-700 px-6 py-8 text-center text-white md:px-8">
 					<div
@@ -351,11 +363,14 @@ export function TechnicianRegistrationForm({
 										name="mobile"
 										label="Mobile number"
 										type="tel"
-										autoComplete="tel"
-										pattern="(?:\+91)?[6-9][0-9]{9}"
+										autoComplete="tel-national"
+										inputMode="numeric"
+										maxLength={10}
+										pattern="[6-9][0-9]{9}"
 										required
 										readOnly={busy !== null}
-										onChange={() => {
+										onChange={(event) => {
+											event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
 											setOtpMobile("");
 											setOtpFeedback("");
 											setDialogFeedback("");
@@ -364,7 +379,7 @@ export function TechnicianRegistrationForm({
 									/>
 									<Button
 										variant="outline"
-										isLoading={busy === "otp"}
+										isLoading={busy === "otp" && !showOtp}
 										disabled={busy !== null || !!verificationToken}
 										onClick={(event) => {
 											if (otpMobile) {
@@ -383,7 +398,7 @@ export function TechnicianRegistrationForm({
 										{verificationToken
 											? "Verified"
 											: otpMobile
-												? "Verify"
+												? "Enter OTP"
 												: "Send OTP"}
 									</Button>
 								</div>
@@ -552,7 +567,7 @@ export function TechnicianRegistrationForm({
 			{showOtp && (
 				<MobileVerificationDialog
 					mobile={otpMobile}
-					busy={busy !== null}
+					busy={busy === "verify" ? "verify" : busy === "otp" ? "resend" : undefined}
 					message={dialogFeedback}
 					resendAt={resendAt}
 					onClose={() => setShowOtp(false)}

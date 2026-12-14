@@ -8,7 +8,7 @@
  * verification "pending", active status "active", and no session is created.
  */
 
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../../../db/index.ts";
 import {
@@ -46,6 +46,14 @@ const indianMobileSchema = z
 	.trim()
 	.regex(/^(?:\+91)?[6-9]\d{9}$/, "Enter a valid Indian mobile number.")
 	.transform((mobile) => mobile.replace(/^\+91/, ""));
+
+export function findTechnicianMobile(database: typeof db, mobile: string) {
+	return database
+		.select({ id: users.id })
+		.from(users)
+		.where(and(inArray(users.mobile, [mobile, `+91${mobile}`]), eq(users.accountType, "technician")))
+		.limit(1);
+}
 
 const coordinate = (limit: number) =>
 	z
@@ -204,16 +212,7 @@ export async function registerTechnicianWithIdentityDocument(
 			.from(users)
 			.where(eq(users.email, fields.email))
 			.limit(1),
-		db
-			.select({ id: users.id })
-			.from(users)
-			.where(
-				and(
-					eq(users.mobile, fields.mobile),
-					eq(users.accountType, "technician"),
-				),
-			)
-			.limit(1),
+		findTechnicianMobile(db, fields.mobile),
 		db
 			.select({ id: roles.id })
 			.from(roles)
