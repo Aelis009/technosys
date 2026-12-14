@@ -15,8 +15,10 @@ export function useLogout() {
 			await logout();
 			await router.navigate({ to: "/" });
 			await router.invalidate();
+			return true;
 		} catch {
 			setError("Unable to log out. Please try again.");
+			return false;
 		} finally {
 			setBusy(false);
 		}

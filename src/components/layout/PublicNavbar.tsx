@@ -27,15 +27,17 @@ export function PublicNavbar({
 
 	const isAdmin = Boolean(user?.roles.includes("admin"));
 	const isTechnician = Boolean(user?.roles.includes("technician"));
+	const isCustomer =
+		Boolean(user?.roles.includes("customer")) && !isAdmin && !isTechnician;
 	const isApprovedActiveTech =
 		isTechnician &&
 		user?.technicianStatus?.verificationStatus === "approved" &&
 		user?.technicianStatus?.activeStatus === "active";
 
-	const renderUserSummary = () => {
+	const renderUserSummary = (inDrawer = false) => {
 		if (!user) return null;
-		return (
-			<div className="flex items-center gap-2.5">
+		const summary = (
+			<>
 				<UserAvatar
 					name={user.name}
 					imageUrl={user.profileImageUrl}
@@ -53,7 +55,20 @@ export function PublicNavbar({
 						</p>
 					)}
 				</div>
-			</div>
+			</>
+		);
+		return isCustomer ? (
+			<Link
+				to="/customer/profile"
+				aria-label={`Profile for ${user.name}`}
+				activeOptions={{ exact: true }}
+				onClick={inDrawer ? () => setMobileMenuOpen(false) : undefined}
+				className="flex min-w-0 max-w-56 items-center gap-1.5 rounded-xl px-1.5 py-1 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand-600 sm:gap-2.5 sm:px-2"
+			>
+				{summary}
+			</Link>
+		) : (
+			<div className="flex items-center gap-2.5">{summary}</div>
 		);
 	};
 
@@ -135,6 +150,8 @@ export function PublicNavbar({
 			);
 		}
 
+		if (mobile && isCustomer) return null;
+
 		return (
 			<div
 				className={mobile ? "flex flex-col gap-2.5" : "flex items-center gap-3"}
@@ -160,7 +177,7 @@ export function PublicNavbar({
 
 				{!mobile ? renderUserSummary() : null}
 
-				{onLogout ? (
+				{onLogout && !isCustomer ? (
 					<Button
 						variant="outline"
 						size="sm"
@@ -180,7 +197,7 @@ export function PublicNavbar({
 
 	return (
 		<header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-sm">
-			<div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+			<div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8">
 				<Link
 					to="/"
 					className="shrink-0 rounded-lg focus-visible:outline-brand-600"
@@ -202,13 +219,17 @@ export function PublicNavbar({
 					{renderAuthActions(false)}
 				</div>
 
+				{isCustomer && (
+					<div className="ml-auto min-w-0 lg:hidden">{renderUserSummary()}</div>
+				)}
+
 				<button
 					type="button"
 					onClick={() => setMobileMenuOpen(true)}
 					aria-label="Open navigation menu"
 					aria-controls={mobileDrawerId}
 					aria-expanded={mobileMenuOpen}
-					className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 lg:hidden cursor-pointer"
+					className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 lg:hidden cursor-pointer"
 				>
 					<svg
 						aria-hidden="true"
@@ -237,7 +258,7 @@ export function PublicNavbar({
 				}}
 				items={navItems}
 				title="Menu"
-				headerContent={user ? renderUserSummary() : undefined}
+				headerContent={renderUserSummary(true)}
 				footerActions={renderAuthActions(true)}
 			/>
 		</header>
