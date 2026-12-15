@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const historyPageSize = 10;
 export const packagePageSize = 12;
+export type PackageHighlight = "Popular" | "Recommended";
 export const packageIdInput = z.strictObject({ packageId: z.uuid() });
 export const purchaseIdInput = z.strictObject({ purchaseId: z.uuid() });
 export const packageSearch = z.object({

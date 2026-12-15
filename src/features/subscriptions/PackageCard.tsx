@@ -1,12 +1,12 @@
-import { Check } from "lucide-react";
-import { Button } from "#/components/ui/Button";
+import { Check, Flame, Sparkles } from "lucide-react";
+import type { ReactNode } from "react";
 import { CoinAmount } from "#/components/ui/CoinAmount";
-import { formatPrice } from "#/server/features/subscriptions/model";
+import { formatPrice, type PackageHighlight } from "#/server/features/subscriptions/model";
 
-const gradients = [
-	"from-pink-400 to-pink-600",
-	"from-blue-400 to-blue-600",
-	"from-purple-400 to-purple-600",
+const themes = [
+	{ gradient: "from-pink-400 to-pink-600", badge: "bg-pink-50 text-pink-800" },
+	{ gradient: "from-blue-400 to-blue-600", badge: "bg-blue-50 text-blue-800" },
+	{ gradient: "from-purple-400 to-purple-600", badge: "bg-purple-50 text-purple-800" },
 ];
 
 function PlanWaves() {
@@ -26,19 +26,32 @@ function PlanWaves() {
 }
 
 interface PackageCardProps {
-	plan: { name: string; pricePaise: number; coins: string; description: string };
-	index: number;
-	disabled: boolean;
-	isLoading: boolean;
-	onBuy: () => void;
+	plan: {
+		name: string;
+		pricePaise: number;
+		coins: string;
+		description: string;
+		isActive: boolean;
+		planIndex: number;
+		highlight: PackageHighlight | null;
+	};
+	showStatus?: boolean;
+	children: ReactNode;
 }
 
-export function PackageCard({ plan, index, disabled, isLoading, onBuy }: PackageCardProps) {
-	const gradient = gradients[index % gradients.length];
+export function PackageCard({ plan, showStatus, children }: PackageCardProps) {
+	const { gradient, badge } = themes[plan.planIndex % themes.length];
+	const HighlightIcon = plan.highlight === "Popular" ? Flame : Sparkles;
 	const items = [...new Set(plan.description.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
 	return (
 		<article className="plan-card group flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white shadow-md shadow-slate-900/10 transition-[box-shadow,translate] duration-300 hover:shadow-xl focus-within:shadow-xl motion-safe:hover:-translate-y-1 motion-safe:focus-within:-translate-y-1">
-			<div className={`relative overflow-hidden bg-linear-to-br ${gradient} px-5 pt-11 pb-10 text-white`}>
+			<div className={`relative overflow-hidden bg-linear-to-br ${plan.isActive ? gradient : "from-slate-400 to-slate-600"} px-5 pt-11 pb-10 text-white`}>
+				{plan.highlight && (
+					<span className={`absolute top-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 overflow-hidden rounded-full border border-white/80 px-3 py-1 text-xs leading-4 font-bold shadow-sm motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-focus-within:-translate-y-0.5 ${badge}`}>
+						<HighlightIcon aria-hidden="true" className="size-3.5 fill-current" />
+						{plan.highlight}
+					</span>
+				)}
 				<h2 className="break-words text-center text-xl font-bold text-shadow-sm">{plan.name}</h2>
 				<PlanWaves />
 			</div>
@@ -58,17 +71,19 @@ export function PackageCard({ plan, index, disabled, isLoading, onBuy }: Package
 				) : (
 					<p className="flex-1 text-sm text-slate-600">One-time wallet top-up.</p>
 				)}
-				<CoinAmount amount={plan.coins} />
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<CoinAmount amount={plan.coins} />
+					{showStatus && (
+						<span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${plan.isActive ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
+							<span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+							{plan.isActive ? "Active" : "Inactive"}
+						</span>
+					)}
+				</div>
 			</div>
-			<Button
-				fullWidth
-				disabled={disabled}
-				isLoading={isLoading}
-				onClick={onBuy}
-				className="min-h-11 rounded-none! bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 focus-visible:-outline-offset-4 focus-visible:outline-white disabled:bg-none"
-			>
-				Buy now
-			</Button>
+			<div className="grid auto-cols-fr grid-flow-col divide-x divide-white/30 bg-linear-to-r from-purple-600 to-pink-600 [&>button]:min-h-11 [&>button]:rounded-none [&>button]:bg-transparent [&>button]:text-white [&>button:hover]:bg-black/10 [&>button:focus-visible]:-outline-offset-4 [&>button:focus-visible]:outline-white [&>button:disabled]:bg-slate-400">
+				{children}
+			</div>
 		</article>
 	);
 }

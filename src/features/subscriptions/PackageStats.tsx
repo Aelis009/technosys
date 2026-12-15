@@ -1,10 +1,18 @@
-import { CreditCard, History, Package } from "lucide-react";
+import { CircleCheckBig, CirclePause, CreditCard, History, Package } from "lucide-react";
 
-export function PackageStats({ plans, paid, total }: { plans: number; paid: number; total: number }) {
-	const stats = [
-		{ label: "Available Plans", value: plans, icon: Package, color: "text-slate-950", badge: "bg-blue-100 text-blue-600" },
-		{ label: "Successful Purchases", value: paid, icon: CreditCard, color: "text-emerald-700", badge: "bg-emerald-100 text-emerald-600" },
-		{ label: "Total Transactions", value: total, icon: History, color: "text-purple-700", badge: "bg-purple-100 text-purple-600" },
+type PackageStatsProps =
+	| { active: number; total: number }
+	| { plans: number; paid: number; total: number };
+
+export function PackageStats(props: PackageStatsProps) {
+	const stats = "active" in props ? [
+		{ label: "Total Packages", value: props.total, icon: Package, color: "text-slate-950", badge: "bg-blue-100 text-blue-600" },
+		{ label: "Active Packages", value: props.active, icon: CircleCheckBig, color: "text-emerald-700", badge: "bg-emerald-100 text-emerald-600" },
+		{ label: "Inactive Packages", value: props.total - props.active, icon: CirclePause, color: "text-rose-700", badge: "bg-rose-100 text-rose-600" },
+	] : [
+		{ label: "Available Plans", value: props.plans, icon: Package, color: "text-slate-950", badge: "bg-blue-100 text-blue-600" },
+		{ label: "Successful Purchases", value: props.paid, icon: CreditCard, color: "text-emerald-700", badge: "bg-emerald-100 text-emerald-600" },
+		{ label: "Total Transactions", value: props.total, icon: History, color: "text-purple-700", badge: "bg-purple-100 text-purple-600" },
 	];
 	return (
 		<dl className="grid grid-cols-3 gap-2 sm:gap-5">

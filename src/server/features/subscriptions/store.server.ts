@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, gt, ilike, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, gt, ilike, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "../../../db/index.ts";
 import {
@@ -9,6 +9,7 @@ import {
 } from "../../../db/schema.ts";
 import {
 	historyPageSize,
+	type PackageHighlight,
 	type packageInput,
 	packagePageSize,
 	type packageSearch,
@@ -18,14 +19,32 @@ import {
 	matchesCapturedPayment,
 } from "./razorpay.server.ts";
 
+// Rank the full catalog before applying admin search or pagination. Inactive
+// packages never influence the colors or highlights technicians see.
+const priceRank = sql`row_number() over (
+	partition by ${packages.isActive} order by ${packages.pricePaise}, ${packages.id}
+)`;
+const catalog = db.select({
+	...getTableColumns(packages),
+	planIndex: sql<number>`(${priceRank} - 1)::int`.as("plan_index"),
+	highlight: sql<PackageHighlight | null>`case
+		when not ${packages.isActive} or count(*) over (partition by ${packages.isActive}) < 2 then null
+		when ${priceRank} = 1 then 'Popular'
+		when row_number() over (
+			partition by ${packages.isActive}
+			order by ${packages.pricePaise} / ${packages.coins}, ${packages.pricePaise}, ${packages.id}
+		) = 1 then 'Recommended'
+	end`.as("highlight"),
+}).from(packages).as("package_catalog");
+
 export async function listPackages({
 	q,
 	status,
 	page = 1,
 }: z.infer<typeof packageSearch>) {
 	const filter = and(
-		status ? eq(packages.isActive, status === "active") : undefined,
-		q ? ilike(packages.name, `%${q.replace(/[\\%_]/g, "\\$&")}%`) : undefined,
+		status ? eq(catalog.isActive, status === "active") : undefined,
+		q ? ilike(catalog.name, `%${q.replace(/[\\%_]/g, "\\$&")}%`) : undefined,
 	);
 	const [summary, filtered] = await Promise.all([
 		db
@@ -37,7 +56,7 @@ export async function listPackages({
 					),
 			})
 			.from(packages),
-		db.select({ total: count() }).from(packages).where(filter),
+		db.select({ total: count() }).from(catalog).where(filter),
 	]);
 	const totalPages = Math.max(
 		1,
@@ -46,9 +65,9 @@ export async function listPackages({
 	const currentPage = Math.min(page, totalPages);
 	const items = await db
 		.select()
-		.from(packages)
+		.from(catalog)
 		.where(filter)
-		.orderBy(asc(packages.pricePaise), asc(packages.id))
+		.orderBy(asc(catalog.pricePaise), asc(catalog.id))
 		.limit(packagePageSize)
 		.offset((currentPage - 1) * packagePageSize);
 	return {
@@ -95,9 +114,9 @@ export async function readTechnicianSubscriptions(
 	const [plans, wallet, counts] = await Promise.all([
 		db
 			.select()
-			.from(packages)
-			.where(eq(packages.isActive, true))
-			.orderBy(asc(packages.pricePaise), asc(packages.id)),
+			.from(catalog)
+			.where(eq(catalog.isActive, true))
+			.orderBy(asc(catalog.pricePaise), asc(catalog.id)),
 		db
 			.select({ balance: wallets.balance })
 			.from(wallets)

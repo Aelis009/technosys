@@ -218,15 +218,16 @@ function TechnicianSubscriptions() {
 						</div>
 						{data.plans.length ? (
 							<div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-								{data.plans.map((plan, index) => (
-									<PackageCard
-										key={plan.id}
-										plan={plan}
-										index={index}
-										disabled={!data.checkoutReady}
-										isLoading={busyPlan === plan.id}
-										onBuy={() => void buy(plan.id)}
-									/>
+								{data.plans.map((plan) => (
+									<PackageCard key={plan.id} plan={plan}>
+										<Button
+											disabled={!data.checkoutReady}
+											isLoading={busyPlan === plan.id}
+											onClick={() => void buy(plan.id)}
+										>
+											Buy now
+										</Button>
+									</PackageCard>
 								))}
 							</div>
 						) : (

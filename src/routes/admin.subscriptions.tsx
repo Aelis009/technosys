@@ -5,6 +5,7 @@ import {
 	CirclePause,
 	Coins,
 	Package,
+	Pencil,
 	Plus,
 	Search,
 	Sparkles,
@@ -27,6 +28,8 @@ import {
 import { useToast } from "#/components/ui/useToast";
 import { adminPackagesQuery } from "#/features/admin/admin-queries";
 import { accountScope, useAccountScope } from "#/features/live/live-query";
+import { PackageCard } from "#/features/subscriptions/PackageCard";
+import { PackageStats } from "#/features/subscriptions/PackageStats";
 import { getRouteEntry } from "#/server/auth/state";
 import {
 	changeAdminPackageStatus,
@@ -94,12 +97,6 @@ const templates = [
 		tone: "bg-orange-50 text-orange-600",
 	},
 ] as const;
-const cardTones = [
-	"bg-blue-50 text-blue-600",
-	"bg-violet-50 text-violet-600",
-	"bg-orange-50 text-orange-600",
-] as const;
-const coinAmount = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
 function AdminSubscriptions() {
 	const { entry } = Route.useRouteContext();
@@ -128,24 +125,6 @@ function AdminSubscriptions() {
 				</p>
 			</PublicLayout>
 		);
-
-	const highlights = new Map<string, "Popular" | "Recommended">();
-	if (list) {
-		const active = list.items.filter((pack) => pack.isActive);
-		if (active.length > 1) {
-			const cheapest = active.reduce((best, pack) =>
-				pack.pricePaise < best.pricePaise ? pack : best,
-			);
-			const perCoin = (pack: Pack) => pack.pricePaise / Number(pack.coins);
-			const bestValue = active.reduce((best, pack) =>
-				perCoin(pack) < perCoin(best) ? pack : best,
-			);
-			highlights.set(cheapest.id, "Popular");
-			if (bestValue.id !== cheapest.id) {
-				highlights.set(bestValue.id, "Recommended");
-			}
-		}
-	}
 
 	function open(values: Draft) {
 		setFormError("");
@@ -231,49 +210,7 @@ function AdminSubscriptions() {
 			<div className="space-y-7">
 				{list ? (
 					<>
-						<dl className="grid gap-3 sm:grid-cols-3 sm:gap-4">
-							{(
-								[
-									{
-										label: "Total Packages",
-										value: list.total,
-										icon: Package,
-										tone: "bg-blue-50 text-blue-600",
-									},
-									{
-										label: "Active Packages",
-										value: list.active,
-										icon: CircleCheckBig,
-										tone: "bg-emerald-50 text-emerald-600",
-									},
-									{
-										label: "Inactive Packages",
-										value: list.total - list.active,
-										icon: CirclePause,
-										tone: "bg-rose-50 text-rose-600",
-									},
-								] as const
-							).map(({ label, value, icon: StatIcon, tone }) => (
-								<div
-									key={label}
-									className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5"
-								>
-									<div className="flex min-w-0 flex-col">
-										<dt className="order-2 mt-1 text-xs font-medium text-slate-500 sm:text-sm">
-											{label}
-										</dt>
-										<dd className="order-1 text-2xl font-extrabold tracking-tight tabular-nums text-slate-950 sm:text-3xl">
-											{value}
-										</dd>
-									</div>
-									<span
-										className={`${tone} grid size-10 shrink-0 place-items-center rounded-xl sm:size-12`}
-									>
-										<StatIcon aria-hidden="true" className="size-5 sm:size-6" />
-									</span>
-								</div>
-							))}
-						</dl>
+						<PackageStats total={list.total} active={list.active} />
 
 						<section aria-labelledby="quick-create">
 							<h2
@@ -362,94 +299,38 @@ function AdminSubscriptions() {
 						</form>
 
 						{list.items.length ? (
-							<div className="grid gap-x-4 gap-y-6 sm:grid-cols-2 xl:grid-cols-3">
-								{list.items.map((pack, index) => {
-									const highlight = highlights.get(pack.id);
-									return (
-										<article
-											className={`relative flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md ${pack.isActive ? "" : "opacity-65"}`}
-											key={pack.id}
+							<div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+								{list.items.map((pack) => (
+									<PackageCard key={pack.id} plan={pack} showStatus>
+										<Button
+											size="sm"
+											leftIcon={<Pencil aria-hidden="true" className="size-4" />}
+											aria-label={`Edit ${pack.name}`}
+											disabled={busyRows.has(pack.id) || (saving && draft?.id === pack.id)}
+											onClick={() => open({
+												id: pack.id,
+												name: pack.name,
+												description: pack.description,
+												price: (pack.pricePaise / 100).toFixed(2),
+												coins: pack.coins,
+											})}
 										>
-											{highlight && (
-												<span
-													className={`absolute -top-2.5 left-4 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm ${highlight === "Popular" ? "bg-amber-500" : "bg-orange-500"}`}
-												>
-													{highlight}
-												</span>
-											)}
-											<span
-												className={`absolute right-4 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white ${pack.isActive ? "bg-emerald-600" : "bg-slate-600"}`}
-											>
-												{pack.isActive ? "Active" : "Inactive"}
-											</span>
-											<div className="p-5 pt-9">
-												<span
-													className={`${cardTones[index % cardTones.length]} grid size-10 place-items-center rounded-xl`}
-												>
-													<Coins aria-hidden="true" className="size-5" />
-												</span>
-												<h3 className="mt-3 truncate text-lg font-bold tracking-tight text-slate-900">
-													{pack.name}
-												</h3>
-												<p className="text-xs text-slate-500">
-													Subscription Package
-												</p>
-												<p className="mt-4 text-3xl font-extrabold tracking-tight tabular-nums text-slate-950">
-													{formatPrice(pack.pricePaise)}
-												</p>
-												<p className="mt-2 flex items-center gap-1.5 text-sm font-semibold tabular-nums text-slate-700">
-													<span
-														aria-hidden="true"
-														className="grid size-4 place-items-center rounded-full bg-amber-400 text-[9px] font-black text-amber-900"
-													>
-														C
-													</span>
-													{coinAmount.format(Number(pack.coins))} coins
-												</p>
-												<p
-													className="mt-3 line-clamp-3 min-h-15 wrap-anywhere text-sm leading-relaxed text-slate-500"
-													title={pack.description || undefined}
-												>
-													{pack.description || "No description added yet."}
-												</p>
-											</div>
-											<div className="mt-auto flex flex-wrap gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-3">
-												<Button
-													size="sm"
-													variant="outline"
-													aria-label={`Edit ${pack.name}`}
-													disabled={saving || busyRows.has(pack.id)}
-													onClick={() =>
-														open({
-															id: pack.id,
-															name: pack.name,
-															description: pack.description,
-															price: (pack.pricePaise / 100).toFixed(2),
-															coins: pack.coins,
-														})
-													}
-												>
-													Edit
-												</Button>
-												<Button
-													size="sm"
-													variant="ghost"
-													className={
-														pack.isActive
-															? "text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-															: "text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
-													}
-													aria-label={`${pack.isActive ? "Deactivate" : "Activate"} ${pack.name}`}
-													isLoading={busyRows.has(pack.id)}
-													disabled={saving && draft?.id === pack.id}
-													onClick={() => void toggle(pack)}
-												>
-													{pack.isActive ? "Deactivate" : "Activate"}
-												</Button>
-											</div>
-										</article>
-									);
-								})}
+											Edit
+										</Button>
+										<Button
+											size="sm"
+											leftIcon={pack.isActive
+												? <CirclePause aria-hidden="true" className="size-4" />
+												: <CircleCheckBig aria-hidden="true" className="size-4" />}
+											aria-label={`${pack.isActive ? "Deactivate" : "Activate"} ${pack.name}`}
+											isLoading={busyRows.has(pack.id)}
+											disabled={saving && draft?.id === pack.id}
+											onClick={() => void toggle(pack)}
+										>
+											{pack.isActive ? "Deactivate" : "Activate"}
+										</Button>
+									</PackageCard>
+								))}
 							</div>
 						) : (
 							<div className="grid justify-items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-14 text-center shadow-sm">
