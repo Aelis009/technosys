@@ -6,9 +6,10 @@ import { getTechnicianBookingOffers } from "#/server/features/bookings/technicia
 import { getTechnicianBookings, getTechnicianFeedback } from "#/server/features/bookings/technician-bookings";
 import { getBookingRescheduleHours, getPublicBookingReviews } from "#/server/features/bookings/booking-visit";
 
-export function customerBookingsQuery(scope: string) {
-	return liveQuery(scope, ["customer-bookings"], ["booking", "chat", "catalog", "profile"],
-		({ signal }) => getCustomerBookingRequests({ signal }));
+export function customerBookingsQuery(scope: string, page = 1) {
+	return liveQuery(scope, page === 1 ? ["customer-bookings"] : ["customer-bookings", page],
+		["booking", "chat", "catalog", "profile"],
+		({ signal }) => getCustomerBookingRequests({ data: { page }, signal }));
 }
 
 export function bookingOptionsQuery(scope: string) {
@@ -35,9 +36,9 @@ export function technicianOffersQuery(scope: string) {
 		({ signal }) => getTechnicianBookingOffers({ signal }));
 }
 
-export function technicianBookingsQuery(scope: string, view: "active" | "completed" | "cancelled") {
-	return liveQuery(scope, ["technician-bookings", view], ["booking", "chat", "profile"],
-		({ signal }) => getTechnicianBookings({ data: view, signal }));
+export function technicianBookingsQuery(scope: string, view: "active" | "completed" | "cancelled", page: number) {
+	return liveQuery(scope, ["technician-bookings", view, page], ["booking", "chat", "profile"],
+		({ signal }) => getTechnicianBookings({ data: { view, page }, signal }));
 }
 
 export function technicianFeedbackQuery(scope: string, page: number) {

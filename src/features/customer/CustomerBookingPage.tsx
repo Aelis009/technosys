@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Star, Wrench } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "#/components/ui/Button";
+import { Pagination } from "#/components/ui/Pagination";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { BookingContactActions } from "#/features/bookings/BookingContactActions";
@@ -13,11 +14,12 @@ import { customerBookingsQuery } from "#/features/bookings/booking-queries";
 import { useAccountScope } from "#/features/live/live-query";
 import { BookingPaymentButton, CheckBookingPayment } from "#/features/customer/BookingPaymentButton";
 import { paiseToRupees } from "#/lib/rupees";
+import { bookingPageSize } from "#/server/features/bookings/booking-pagination";
 import { bookingRetryMs, bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
 import type { getCustomerBookingRequests } from "#/server/features/bookings/customer-requests";
 
 type Requests = Awaited<ReturnType<typeof getCustomerBookingRequests>>;
-type RequestRow = Requests["rows"][number];
+type RequestRow = Requests["current"][number];
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 
 function paymentWindowEnded(row: RequestRow, now: number) {
@@ -26,11 +28,6 @@ function paymentWindowEnded(row: RequestRow, now: number) {
 
 function searchEnded(row: RequestRow, now: number) {
 	return row.status === "expired" || (row.status === "searching" && now >= row.expiresAt);
-}
-
-function bookingInHistory(row: RequestRow, now: number) {
-	return searchEnded(row, now) || paymentWindowEnded(row, now)
-		|| row.status === "completed" || row.status === "visit_only" || row.status === "cancelled";
 }
 
 function remaining(deadline: number, now: number) {
@@ -175,23 +172,24 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 	);
 }
 
-export function CustomerBookingPage({ initialRequests, sent }: { initialRequests: Requests | null; sent?: boolean }) {
+export function CustomerBookingPage({ initialRequests, sent, selectedView, page = 1 }: {
+	initialRequests: Requests | null; sent?: boolean; selectedView?: "current" | "history"; page?: number;
+}) {
 	const { toast, notify, dismissToast } = useToast();
 	const navigate = useNavigate({ from: "/customer/bookings" });
 	const scope = useAccountScope();
 	const { data: requests, dataUpdatedAt, isError, isFetching, refetch } = useQuery({
-		...customerBookingsQuery(scope ?? "signed-out"),
+		...customerBookingsQuery(scope ?? "signed-out", selectedView === "current" ? 1 : page),
 		enabled: Boolean(scope),
 		initialData: initialRequests ?? undefined,
 	});
 	const [clock, setNow] = useState(initialRequests?.serverNow);
 	const now = clock ?? requests?.serverNow ?? 0;
-	const [selectedView, setSelectedView] = useState<"current" | "history">();
-	const current = requests?.rows.filter((row) => !bookingInHistory(row, now)) ?? [];
-	const history = requests?.rows.filter((row) => bookingInHistory(row, now)) ?? [];
-	const view = selectedView ?? (current.length || !history.length ? "current" : "history");
-	const visible = view === "current" ? current : history;
-	const hasCountdown = requests?.rows.some((row) =>
+	const current = requests?.current ?? [];
+	const historyTotal = requests?.history.total ?? 0;
+	const view = selectedView ?? (page > 1 || (!current.length && historyTotal) ? "history" : "current");
+	const visible = view === "current" ? current : requests?.history.rows ?? [];
+	const hasCountdown = visible.some((row) =>
 		((row.status === "searching" || row.status === "expired") && now < row.expiresAt + bookingRetryMs)
 		|| (row.status === "accepted" && row.paymentDeadline !== null && now < row.paymentDeadline));
 
@@ -202,7 +200,7 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 	useEffect(() => {
 		if (sent === undefined) return;
 		notify("success", sent ? "Request sent. We’re looking for a technician." : "This service already has a request in progress.");
-		void navigate({ search: {}, replace: true });
+		void navigate({ search: (previous) => ({ ...previous, sent: undefined }), replace: true });
 	}, [navigate, notify, sent]);
 
 	useEffect(() => {
@@ -213,6 +211,21 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 		const timer = window.setInterval(() => setNow(Date.now() + offset), 1000);
 		return () => window.clearInterval(timer);
 	}, [hasCountdown, requests, dataUpdatedAt]);
+
+	useEffect(() => {
+		if (!requests) return;
+		// A search or payment deadline can pass without a database write or live event.
+		// Fetch again so the server moves the booking into the correct history page.
+		const deadline = requests.current.reduce((next, row) => {
+			if (row.status === "searching") return Math.min(next, row.expiresAt);
+			if (row.status === "accepted" && row.paymentDeadline !== null) return Math.min(next, row.paymentDeadline);
+			return next;
+		}, Infinity);
+		if (!Number.isFinite(deadline)) return;
+		const elapsed = Date.now() - dataUpdatedAt;
+		const timer = window.setTimeout(() => void refresh(), Math.max(0, deadline - requests.serverNow - elapsed));
+		return () => window.clearTimeout(timer);
+	}, [requests, dataUpdatedAt, refresh]);
 
 	return (
 		<div className="bg-slate-50 px-4 py-8 sm:px-6 sm:py-12">
@@ -226,9 +239,10 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 				</div>
 				<div aria-label="Booking views" className="mb-4 flex gap-2">
 					{(["current", "history"] as const).map((option) => (
-						<button key={option} type="button" aria-pressed={view === option} onClick={() => setSelectedView(option)}
+						<button key={option} type="button" aria-pressed={view === option}
+							onClick={() => { if (view !== option) void navigate({ search: { view: option } }); }}
 							className={`rounded-lg border px-3 py-2 text-sm font-semibold ${view === option ? "border-brand-200 bg-brand-50 text-brand-800" : "border-slate-200 text-slate-700"}`}>
-							{option === "current" ? `Current (${current.length})` : `History (${history.length})`}
+							{option === "current" ? `Current (${current.length})` : `History (${historyTotal})`}
 						</button>
 					))}
 				</div>
@@ -238,13 +252,19 @@ export function CustomerBookingPage({ initialRequests, sent }: { initialRequests
 						{isError && <Button size="sm" variant="outline" isLoading={isFetching} onClick={() => void refetch()}>Try again</Button>}
 					</div>
 				) : visible.length ? (
-					<ul className="space-y-3">{visible.map((row) => (
+					<ul aria-label={view === "history" ? "Booking history" : "Current bookings"} className="space-y-3">{visible.map((row) => (
 						<BookingCard key={row.id} row={row} now={now} checkoutEnabled={requests.checkoutEnabled} refresh={refresh} notify={notify} />
 					))}</ul>
 				) : (
 					<p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
 						{view === "history" ? "No past bookings yet." : "No current bookings. Browse services to send a request."}
 					</p>
+				)}
+				{view === "history" && requests && historyTotal > bookingPageSize && (
+					<div className="mt-5">
+						<Pagination label="Booking history pagination" page={requests.history.page} totalItems={historyTotal}
+							pageSize={bookingPageSize} onPageChange={(next) => void navigate({ search: { view, page: next === 1 ? undefined : next } })} />
+					</div>
 				)}
 			</div>
 		</div>

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { csrfMiddleware } from "../../auth/csrfMiddleware.ts";
 import { checkoutProofInput } from "../subscriptions/model.ts";
+import { bookingPageSearch } from "./booking-pagination.ts";
 import { bookingCoverageSchema, bookingSlotsSchema, sendBookingRequestSchema } from "./customer-requests-model.ts";
 
 async function customerContext() {
@@ -41,11 +42,15 @@ export const getBookingAvailableHours = createServerFn({ method: "GET" })
 		return bookingAvailableHours(db, customerId, data);
 	});
 
-export const getCustomerBookingRequests = createServerFn({ method: "GET" }).handler(async () => {
-	const { db, customerId } = await customerContext();
-	const { listCustomerBookingRequests } = await import("./customer-requests.server.ts");
-	return { ...await listCustomerBookingRequests(db, customerId), checkoutEnabled: (await bookingCheckoutConfig())?.checkoutEnabled ?? false };
-});
+export const getCustomerBookingRequests = createServerFn({ method: "GET" })
+	.validator(z.object({ page: bookingPageSearch })).handler(async ({ data }) => {
+		const { db, customerId } = await customerContext();
+		const { listCustomerBookingRequests } = await import("./customer-requests.server.ts");
+		return {
+			...await listCustomerBookingRequests(db, customerId, data.page),
+			checkoutEnabled: (await bookingCheckoutConfig())?.checkoutEnabled ?? false,
+		};
+	});
 
 export const sendBookingRequest = createServerFn({ method: "POST" })
 	.middleware([csrfMiddleware]).validator(sendBookingRequestSchema).handler(async ({ data }) => {

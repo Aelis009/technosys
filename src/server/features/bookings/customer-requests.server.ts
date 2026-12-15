@@ -1,5 +1,5 @@
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, lte, not, or, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import type { db } from "../../../db/index.ts";
 import {
@@ -15,6 +15,7 @@ import {
 } from "./customer-requests-model.ts";
 import { unreservedSlot } from "./reservations.server.ts";
 import { unreadBookingChat } from "./booking-chat.server.ts";
+import { bookingListPage, bookingPageSize } from "./booking-pagination.ts";
 import { verifiedBooking } from "./paid-booking.server.ts";
 
 type Database = Omit<typeof db, "$client">;
@@ -96,33 +97,52 @@ export async function bookingAvailableHours(database: Reader, customerId: string
 	return rows.map(({ hour }) => hour).filter((hour) => canAddAvailabilityHour(input.date, hour, clock));
 }
 
-export async function listCustomerBookingRequests(database: Reader, customerId: string, now = new Date()) {
-	const rows = await database.select({
-		id: requests.id, status: requests.status, categoryId: services.categoryId, categoryName: requests.categoryName,
-		addressId: requests.addressId, subcategoryId: requests.subcategoryId,
-		address: requests.addressSnapshot,
-		serviceName: requests.serviceName, charge: requests.serviceChargePaise, date: requests.slotDate, hour: requests.slotHour,
-		imageUrl: services.imageUrl,
-		expiresAt: requests.expiresAt, payUntil: reservations.expiresAt, reservationReleasedAt: reservations.releasedAt,
-		paymentStatus: payments.status,
-		arrivedAt: requests.arrivedAt,
-		reviewRating: reviews.rating,
-		complaintSubmitted: sql<boolean>`${complaints.requestId} is not null`,
-		technicianName: assignedTechnician.name,
-		technicianPhone: assignedTechnician.mobile,
-		assignedId: technicians.id,
-		unreadMessages: unreadBookingChat("customer"),
-	}).from(requests).innerJoin(services, eq(services.id, requests.subcategoryId))
-		.leftJoin(reservations, eq(reservations.requestId, requests.id))
-		.leftJoin(payments, eq(payments.requestId, requests.id))
-		.leftJoin(reviews, eq(reviews.requestId, requests.id))
-		.leftJoin(complaints, eq(complaints.requestId, requests.id))
-		.leftJoin(technicians, and(eq(technicians.id, reservations.technicianId), verifiedBooking()))
-		.leftJoin(assignedTechnician, eq(assignedTechnician.id, technicians.userId))
-		.where(eq(requests.customerId, customerId)).orderBy(desc(requests.createdAt), desc(requests.id)).limit(50);
-	return {
-		serverNow: now.getTime(),
-		rows: rows.map(({ reservationReleasedAt, payUntil, assignedId, technicianName, technicianPhone, ...row }) => {
+export async function listCustomerBookingRequests(database: Database, customerId: string, requestedPage = 1, now = new Date()) {
+	const owned = eq(requests.customerId, customerId);
+	const ended = or(
+		inArray(requests.status, ["expired", "completed", "visit_only", "cancelled"]),
+		and(eq(requests.status, "searching"), lte(requests.expiresAt, now)),
+		and(eq(requests.status, "accepted"), or(
+			isNotNull(reservations.releasedAt), isNull(reservations.expiresAt), lte(reservations.expiresAt, now),
+		)),
+	)!;
+	const history = and(owned, ended);
+	const current = and(owned, not(ended));
+
+	return database.transaction(async (tx) => {
+		const [{ total }] = await tx.select({ total: count() }).from(requests)
+			.innerJoin(services, eq(services.id, requests.subcategoryId))
+			.leftJoin(reservations, eq(reservations.requestId, requests.id))
+			.where(history);
+		const { page, offset } = bookingListPage(total, requestedPage);
+		const selectRows = (filter: SQL | undefined) => tx.select({
+			id: requests.id, status: requests.status, categoryId: services.categoryId, categoryName: requests.categoryName,
+			addressId: requests.addressId, subcategoryId: requests.subcategoryId,
+			address: requests.addressSnapshot,
+			serviceName: requests.serviceName, charge: requests.serviceChargePaise, date: requests.slotDate, hour: requests.slotHour,
+			imageUrl: services.imageUrl,
+			expiresAt: requests.expiresAt, payUntil: reservations.expiresAt, reservationReleasedAt: reservations.releasedAt,
+			paymentStatus: payments.status,
+			arrivedAt: requests.arrivedAt,
+			reviewRating: reviews.rating,
+			complaintSubmitted: sql<boolean>`${complaints.requestId} is not null`,
+			technicianName: assignedTechnician.name,
+			technicianPhone: assignedTechnician.mobile,
+			assignedId: technicians.id,
+			unreadMessages: unreadBookingChat("customer"),
+		}).from(requests).innerJoin(services, eq(services.id, requests.subcategoryId))
+			.leftJoin(reservations, eq(reservations.requestId, requests.id))
+			.leftJoin(payments, eq(payments.requestId, requests.id))
+			.leftJoin(reviews, eq(reviews.requestId, requests.id))
+			.leftJoin(complaints, eq(complaints.requestId, requests.id))
+			.leftJoin(technicians, and(eq(technicians.id, reservations.technicianId), verifiedBooking()))
+			.leftJoin(assignedTechnician, eq(assignedTechnician.id, technicians.userId))
+			.where(filter).orderBy(desc(requests.createdAt), desc(requests.id));
+		const [currentRows, historyRows] = await Promise.all([
+			selectRows(current),
+			total ? selectRows(history).limit(bookingPageSize).offset(offset) : [],
+		]);
+		const serialize = (rows: typeof currentRows) => rows.map(({ reservationReleasedAt, payUntil, assignedId, technicianName, technicianPhone, ...row }) => {
 			const expiresAt = row.expiresAt.getTime();
 			const paymentDeadline = payUntil?.getTime() ?? null;
 			const status = row.status === "searching" && expiresAt <= now.getTime()
@@ -132,8 +152,13 @@ export async function listCustomerBookingRequests(database: Reader, customerId: 
 				...row, status, expiresAt, paymentDeadline, retryAt: status === "expired" ? expiresAt + bookingRetryMs : null,
 				technician: assignedId ? { name: technicianName, phone: technicianPhone } : null,
 			};
-		}),
-	};
+		});
+		return {
+			serverNow: now.getTime(),
+			current: serialize(currentRows),
+			history: { rows: serialize(historyRows), page, total },
+		};
+	}, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
 export async function sendCustomerBookingRequest(

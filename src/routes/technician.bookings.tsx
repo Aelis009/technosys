@@ -2,10 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { CalendarDays, ClipboardList, Clock3, Coins, MapPin, Phone, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import { z } from "zod";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { Button } from "#/components/ui/Button";
+import { Pagination } from "#/components/ui/Pagination";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { BookingContactActions } from "#/features/bookings/BookingContactActions";
@@ -16,12 +16,13 @@ import { accountScope, useAccountScope } from "#/features/live/live-query";
 import { paiseToRupees } from "#/lib/rupees";
 import { getRouteEntry } from "#/server/auth/state";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
-import { technicianBookingView } from "#/server/features/bookings/technician-bookings-model";
+import { bookingPageSize } from "#/server/features/bookings/booking-pagination";
+import { technicianBookingsSearch, technicianBookingView } from "#/server/features/bookings/technician-bookings-model";
 import type { VisitStage } from "#/server/features/bookings/booking-visit-model";
 import type { getTechnicianBookings } from "#/server/features/bookings/technician-bookings";
 
 export const Route = createFileRoute("/technician/bookings")({
-	validateSearch: z.object({ view: technicianBookingView.catch("active").default("active") }),
+	validateSearch: technicianBookingsSearch,
 	beforeLoad: ({ context }) => {
 		const entry = getRouteEntry(context.auth);
 		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
@@ -30,26 +31,26 @@ export const Route = createFileRoute("/technician/bookings")({
 		}
 		return { entry };
 	},
-	loaderDeps: ({ search }) => ({ view: search.view }),
-	loader: ({ context: { entry, auth, queryClient }, deps: { view } }) => {
+	loaderDeps: ({ search }) => ({ view: search.view, page: search.page ?? 1 }),
+	loader: ({ context: { entry, auth, queryClient }, deps: { view, page } }) => {
 		const scope = accountScope(auth);
 		return scope && entry.status === "authenticated" && entry.eligible && entry.user.roles.includes("technician")
-			? queryClient.fetchQuery(technicianBookingsQuery(scope, view)).catch(() => null)
+			? queryClient.fetchQuery(technicianBookingsQuery(scope, view, page)).catch(() => null)
 			: null;
 	},
 	component: TechnicianBookingsPage,
 });
 
-type BookingView = z.infer<typeof technicianBookingView>;
-type Rows = Awaited<ReturnType<typeof getTechnicianBookings>>;
+type BookingView = (typeof technicianBookingView.options)[number];
+type Bookings = Awaited<ReturnType<typeof getTechnicianBookings>>;
 const tabs = { active: "Active Bookings", completed: "Completed Bookings", cancelled: "Cancelled" } as const;
 const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 const coinFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
 function TechnicianBookingsPage() {
 	const { entry } = Route.useRouteContext();
-	const { view } = Route.useSearch();
-	const rows = Route.useLoaderData();
+	const { view, page = 1 } = Route.useSearch();
+	const bookings = Route.useLoaderData();
 	if (entry.status !== "authenticated" || !entry.user.roles.includes("technician") || !entry.eligible) {
 		return <PublicLayout><p role="alert">This page is only available to approved, active technicians.</p></PublicLayout>;
 	}
@@ -66,20 +67,22 @@ function TechnicianBookingsPage() {
 					</Link>
 				))}
 			</nav>
-			<BookingList key={view} initial={rows} view={view} />
+			<BookingList key={`${view}:${page}`} initial={bookings} view={view} page={page} />
 		</TechnicianLayout>
 	);
 }
 
-function BookingList({ initial, view }: { initial: Rows | null; view: BookingView }) {
+function BookingList({ initial, view, page }: { initial: Bookings | null; view: BookingView; page: number }) {
 	const [action, setAction] = useState<{ id: string; stage: VisitStage; date: string; hour: number }>();
 	const { toast, notify, dismissToast } = useToast();
 	const scope = useAccountScope();
-	const { data: rows, isError, isFetching, refetch } = useQuery({
-		...technicianBookingsQuery(scope ?? "signed-out", view),
+	const navigate = Route.useNavigate();
+	const { data, isError, isFetching, refetch } = useQuery({
+		...technicianBookingsQuery(scope ?? "signed-out", view, page),
 		enabled: Boolean(scope),
 		initialData: initial ?? undefined,
 	});
+	const rows = data?.rows;
 	const visit = action && view === "active" ? rows?.find((row) =>
 		row.id === action.id && row.status === "confirmed" && row.paymentStatus === "paid"
 		&& row.date === action.date && row.hour === action.hour
@@ -105,7 +108,7 @@ function BookingList({ initial, view }: { initial: Rows | null; view: BookingVie
 				</div>
 			)}
 			{rows && rows.length > 0 && (
-				<ul className={`grid gap-4 ${view === "active" ? "" : "xl:grid-cols-2"}`}>
+				<ul aria-label={tabs[view]} className={`grid gap-4 ${view === "active" ? "" : "xl:grid-cols-2"}`}>
 					{rows.map((row) => {
 						const name = row.name?.trim() || "Customer";
 						const fullAddress = formatBookingAddress(row.address);
@@ -161,6 +164,12 @@ function BookingList({ initial, view }: { initial: Rows | null; view: BookingVie
 						);
 					})}
 				</ul>
+			)}
+			{data && data.total > bookingPageSize && (
+				<div className="mt-5">
+					<Pagination label={`${tabs[view]} pagination`} page={data.page} totalItems={data.total}
+						pageSize={bookingPageSize} onPageChange={(next) => void navigate({ search: { view, page: next === 1 ? undefined : next } })} />
+				</div>
 			)}
 			{visit && action && <VisitCodeDialog key={`${visit.id}:${action.stage}`} requestId={visit.id} stage={action.stage}
 				close={() => setAction(undefined)} refresh={() => void refetch()} notify={notify} />}
