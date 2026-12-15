@@ -20,11 +20,14 @@ export function usableCustomerAddress() {
 		and coalesce(${nonblank(addresses.pincode)} ~ '^[1-9][0-9]{5}$', false))`;
 }
 
+export function customerContactReady() {
+	return sql<boolean>`(${nonblank(users.name)} is not null
+		and ${nonblank(users.mobile)} is not null and ${users.isMobileVerified}
+		and ${nonblank(users.email)} is not null and ${users.isEmailVerified})`;
+}
+
 /** Correlated against users; usable in summary, filters, and booking queries. */
 export function customerBookingReady() {
 	const address = sql`select 1 from ${addresses} where ${and(customerOwnsAddress(users.id), usableCustomerAddress())}`;
-	return sql<boolean>`(${nonblank(users.name)} is not null
-		and ${nonblank(users.mobile)} is not null and ${users.isMobileVerified}
-		and ${nonblank(users.email)} is not null and ${users.isEmailVerified}
-		and exists (${address}))`;
+	return sql<boolean>`(${customerContactReady()} and exists (${address}))`;
 }

@@ -17,8 +17,8 @@ export function bookingOptionsQuery(scope: string) {
 		({ signal }) => getCustomerBookingOptions({ signal }));
 }
 
-export function bookingCoverageQuery(scope: string, data: { addressId: string; categoryId: string }, pin?: string) {
-	return liveQuery(scope, ["booking-coverage", data, pin], ["catalog", "supply", "profile"],
+export function bookingCoverageQuery(scope: string, data: { addressId: string; categoryId: string }, pin?: string, revision?: number) {
+	return liveQuery(scope, ["booking-coverage", data, pin, revision], ["catalog", "supply", "profile"],
 		({ signal }) => getBookingCoverage({ data, signal }));
 }
 
@@ -26,8 +26,9 @@ export function bookingHoursQuery(
 	scope: string,
 	data: { addressId: string; categoryId: string; subcategoryId: string; date: string },
 	pin?: string,
+	revision?: number,
 ) {
-	return liveQuery(scope, ["booking-hours", data, pin], ["catalog", "supply", "profile"],
+	return liveQuery(scope, ["booking-hours", data, pin, revision], ["catalog", "supply", "profile"],
 		({ signal }) => getBookingAvailableHours({ data, signal }));
 }
 

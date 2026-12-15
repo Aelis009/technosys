@@ -14,6 +14,7 @@ export async function mutateCustomerAddress(
 	action: { kind: "save"; data: AddressInput } | { kind: "delete"; id: string } | { kind: "default"; id: string },
 ) {
 	return database.transaction(async (tx) => {
+		let savedId: string | undefined;
 		const [owner] = await tx.select({ id: users.id }).from(users)
 			.where(and(eq(users.id, userId), eq(users.accountType, "customer")))
 			.for("update");
@@ -41,9 +42,14 @@ export async function mutateCustomerAddress(
 				const isDefault = makeDefault || currentDefault?.id === addressId;
 				const values = { ...fields, area: fields.area || null, latitude: latitude || null,
 					longitude: longitude || null, isDefault, updatedAt: new Date() };
-				if (addressId) await tx.update(addresses).set(values)
-					.where(and(eq(addresses.id, addressId), customerOwnsAddress(userId)));
-				else await tx.insert(addresses).values({ ...values, userId });
+				if (addressId) {
+					await tx.update(addresses).set(values)
+						.where(and(eq(addresses.id, addressId), customerOwnsAddress(userId)));
+					savedId = addressId;
+				} else {
+					const [saved] = await tx.insert(addresses).values({ ...values, userId }).returning({ id: addresses.id });
+					savedId = saved.id;
+				}
 			}
 		}
 		// If the default was deleted, promote a deterministic remaining address.
@@ -54,5 +60,6 @@ export async function mutateCustomerAddress(
 			await tx.update(addresses).set({ isDefault: true, updatedAt: new Date() })
 				.where(and(eq(addresses.id, remaining[0].id), customerOwnsAddress(userId)));
 		}
+		return savedId;
 	});
 }

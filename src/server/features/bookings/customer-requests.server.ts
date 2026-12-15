@@ -9,7 +9,7 @@ import {
 	technicianServiceCategories as grants, technicianSubcategoryServices as offerings, users,
 } from "../../../db/schema.ts";
 import { canAddAvailabilityHour, getAvailabilityClock } from "#/features/technician/availabilitySchedule";
-import { customerBookingReady, customerOwnsAddress, nonblank, usableCustomerAddress } from "../customer/readiness.server.ts";
+import { customerBookingReady, customerContactReady, customerOwnsAddress, nonblank, usableCustomerAddress } from "../customer/readiness.server.ts";
 import {
 	bookingRetryMs, bookingSearchMs, type bookingCoverageSchema, type bookingSlotsSchema, type sendBookingRequestSchema,
 } from "./customer-requests-model.ts";
@@ -65,11 +65,15 @@ async function ownedAddress(database: Reader, customerId: string, addressId: str
 
 export async function customerBookingOptions(database: Reader, customerId: string) {
 	const [[customer], saved] = await Promise.all([
-		database.select({ ready: customerBookingReady() }).from(users).where(eq(users.id, customerId)),
-		database.select({ ...addressSelection, isDefault: addresses.isDefault }).from(addresses)
+		database.select({ contactReady: customerContactReady() }).from(users).where(eq(users.id, customerId)),
+		database.select({
+			...addressSelection, isDefault: addresses.isDefault,
+			latitude: addresses.latitude, longitude: addresses.longitude,
+		}).from(addresses)
 			.where(and(customerOwnsAddress(customerId), usableCustomerAddress())).orderBy(desc(addresses.isDefault), addresses.label, addresses.id),
 	]);
-	return { ready: customer?.ready ?? false, addresses: saved };
+	const contactReady = customer?.contactReady ?? false;
+	return { ready: contactReady && saved.length > 0, contactReady, addresses: saved };
 }
 
 function ownedBookingPin(database: Reader, customerId: string, addressId: string) {

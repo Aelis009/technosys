@@ -147,6 +147,63 @@ export function AddressMapPicker({
 		);
 	}
 
+	const picker = (
+		<>
+			{open && (
+				<div className="grid gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+					<div
+						ref={container}
+						className="h-64 w-full rounded-lg bg-slate-100 sm:h-80"
+						role="application"
+						aria-label="Map for selecting a location"
+					/>
+					<section className="space-y-2 text-sm" aria-label="Address preview">
+						<h3 className="font-semibold">Selected address</h3>
+						<div aria-live="polite">
+							{!draft ? (
+								"Place a pin to preview the address."
+							) : !lookup ? (
+								"Looking up address…"
+							) : lookup.status === "found" ? (
+								<p className="break-words">
+									{lookup.displayName ||
+										[...new Set(Object.values(lookup.address).filter(Boolean))].join(", ")}
+								</p>
+							) : lookup.status === "not-configured" ? (
+								<p>
+									Address lookup is not configured. You can still save the pin
+									and enter the address manually.
+								</p>
+							) : (
+								<p>Address unavailable for this pin. You can enter it manually.</p>
+							)}
+						</div>
+					</section>
+				</div>
+			)}
+			{error && (
+				<output className="mt-2 block text-sm text-rose-700">{error}</output>
+			)}
+			<div className="mt-4 flex flex-wrap gap-2">
+				<Button variant="outline" onClick={locate}>Use my location</Button>
+				<Button variant="outline" disabled={!ready} onClick={() => {
+					const point = map.current?.getCenter().wrap();
+					if (point) setDraft({ lat: point.lat, lon: point.lng });
+				}}>
+					Place pin at map center
+				</Button>
+				<Button variant="outline" onClick={() => setDraft(null)}>Clear pin</Button>
+				<Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+				<Button disabled={draft !== null && !lookup} onClick={() => {
+					onChange(draft, lookup);
+					setOpen(false);
+				}}>
+					Confirm
+				</Button>
+			</div>
+		</>
+	);
+
 	return (
 		<>
 			<Button
@@ -162,84 +219,9 @@ export function AddressMapPicker({
 			>
 				Pick on map
 			</Button>
-			<Modal
-				open={open}
-				onClose={() => setOpen(false)}
-				title="Pick an optional location"
-				description={description}
-				size="xl"
-			>
-				{open && (
-					<div className="grid gap-4 sm:grid-cols-[3fr_2fr]">
-						<div
-							ref={container}
-							className="h-64 w-full rounded-lg bg-slate-100 sm:h-80"
-							role="application"
-							aria-label="Map for selecting a location"
-						/>
-						<section className="space-y-2 text-sm" aria-label="Address preview">
-							<h3 className="font-semibold">Selected address</h3>
-							<div aria-live="polite">
-								{!draft ? (
-									"Place a pin to preview the address."
-								) : !lookup ? (
-									"Looking up address…"
-								) : lookup.status === "found" ? (
-									<p className="break-words">
-										{lookup.displayName ||
-											[
-												...new Set(
-													Object.values(lookup.address).filter(Boolean),
-												),
-											].join(", ")}
-									</p>
-								) : lookup.status === "not-configured" ? (
-									<p>
-										Address lookup is not configured. You can still save the pin
-										and enter the address manually.
-									</p>
-								) : (
-									<p>
-										Address unavailable for this pin. You can enter it manually.
-									</p>
-								)}
-							</div>
-						</section>
-					</div>
-				)}
-				{error && (
-					<output className="mt-2 block text-sm text-rose-700">{error}</output>
-				)}
-				<div className="mt-4 flex flex-wrap gap-2">
-					<Button variant="outline" onClick={locate}>
-						Use my location
-					</Button>
-					<Button
-						variant="outline"
-						disabled={!ready}
-						onClick={() => {
-							const point = map.current?.getCenter().wrap();
-							if (point) setDraft({ lat: point.lat, lon: point.lng });
-						}}
-					>
-						Place pin at map center
-					</Button>
-					<Button variant="outline" onClick={() => setDraft(null)}>
-						Clear pin
-					</Button>
-					<Button variant="outline" onClick={() => setOpen(false)}>
-						Cancel
-					</Button>
-					<Button
-						disabled={draft !== null && !lookup}
-						onClick={() => {
-							onChange(draft, lookup);
-							setOpen(false);
-						}}
-					>
-						Confirm
-					</Button>
-				</div>
+			<Modal open={open} onClose={() => setOpen(false)}
+				title="Pick an optional location" description={description} size="xl">
+				{picker}
 			</Modal>
 		</>
 	);

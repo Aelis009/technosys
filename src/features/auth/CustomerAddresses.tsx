@@ -2,7 +2,6 @@ import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Camera,
-  Check,
   CheckCircle2,
   Circle,
   Home,
@@ -18,10 +17,8 @@ import {
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
-  type FormEvent,
 } from "react";
 import { Button, FormField, Modal, TextInput } from "#/components/ui";
 import { OtpInput } from "#/components/ui/OtpInput";
@@ -43,26 +40,11 @@ import {
   uploadCustomerPhoto,
 } from "#/server/features/customer/photo-functions";
 import { saveCustomerName } from "#/server/features/customer/profile";
-import { reverseGeocodeCustomerPin } from "#/server/features/customer/address-lookup";
-import { customerAddressSchema } from "#/server/features/customer/address-model";
-import type { AddressLookup } from "#/server/features/technician/addressLookup";
-import { AddressMapPicker, type AddressPin } from "./AddressMapPicker";
-import { mergeCustomerPin } from "./customer-map";
+import { CustomerAddressForm, customerAddressDraft, emptyCustomerAddress, type CustomerAddressDraft } from "./CustomerAddressForm";
 import { useLogout } from "./useLogout";
 
 type Profile = Awaited<ReturnType<typeof getCustomerProfile>>;
 type Address = Profile["addresses"][number];
-const empty = {
-  label: "",
-  addressLine: "",
-  area: "",
-  city: "",
-  state: "",
-  pincode: "",
-  latitude: "",
-  longitude: "",
-  isDefault: false,
-};
 const panel = "min-w-0 rounded-2xl border border-slate-200 bg-white shadow-sm";
 const profileTopics = ["profile"] as const;
 
@@ -76,16 +58,11 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
   const verifyEmail = useServerFn(verifyInvoiceEmail);
   const uploadPhoto = useServerFn(uploadCustomerPhoto);
   const removePhoto = useServerFn(removeCustomerPhoto);
-  const reverseGeocode = useServerFn(reverseGeocodeCustomerPin);
-  const lookupPin = useCallback(
-    (pin: AddressPin) => reverseGeocode({ data: pin }),
-    [reverseGeocode],
-  );
   const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [nameDraft, setNameDraft] = useState<string>();
   const name = nameDraft ?? initialName;
-  const [form, setForm] = useState<typeof empty & { id?: string }>(empty);
+  const [form, setForm] = useState<CustomerAddressDraft>(emptyCustomerAddress);
   const [addressOpen, setAddressOpen] = useState(false);
   const [feedback, setFeedback] = useState<
     Record<string, { error?: string; notice?: string }>
@@ -101,14 +78,6 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
   const [sentEmail, setSentEmail] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoVersion, setPhotoVersion] = useState(0);
-  const [mapFeedback, setMapFeedback] = useState("");
-  const pin = useMemo(
-    () =>
-      form.latitude && form.longitude
-        ? { lat: Number(form.latitude), lon: Number(form.longitude) }
-        : null,
-    [form.latitude, form.longitude],
-  );
   const refresh = useCallback(() => {
     const next = refreshQueue.current
       .catch(() => {})
@@ -219,56 +188,22 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
     ) ||
     (addressSaving && form.isDefault);
   function edit(a: Address) {
-    setForm({
-      id: a.id,
-      label: a.label,
-      addressLine: a.addressLine,
-      area: a.area ?? "",
-      city: a.city,
-      state: a.state,
-      pincode: a.pincode,
-      latitude: a.latitude ?? "",
-      longitude: a.longitude ?? "",
-      isDefault: a.isDefault,
-    });
-    setMapFeedback("");
+    setForm(customerAddressDraft(a));
     setAddressOpen(true);
   }
-  function selectPin(next: AddressPin | null, result?: AddressLookup) {
-    setForm((current) => mergeCustomerPin(current, next, result));
-    setMapFeedback(
-      !next
-        ? ""
-        : result?.status === "found"
-          ? "Check the suggested address and fill in any missing details."
-          : "No address suggestions were available. Enter the address manually.",
-    );
-  }
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const parsed = customerAddressSchema.safeParse(form);
-    if (!parsed.success) {
-      setFeedback((current) => ({
-        ...current,
-        "address-save": {
-          error:
-            parsed.error.issues[0]?.message || "Check the address details.",
-        },
-      }));
-      return;
-    }
+  function submit(address: CustomerAddressDraft) {
     const locks = [
       "address-save",
-      ...(form.id ? [`address:${form.id}`] : []),
-      ...(form.isDefault ? ["address-default"] : []),
+      ...(address.id ? [`address:${address.id}`] : []),
+      ...(address.isDefault ? ["address-default"] : []),
     ];
     void run(
       "address-save",
       locks,
       async () => {
-        await save({ data: parsed.data });
+        await save({ data: address });
         setAddressOpen(false);
-        setForm(empty);
+        setForm(emptyCustomerAddress);
       },
       "Address saved.",
     );
@@ -779,8 +714,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
                   leftIcon={<Plus className="h-4 w-4" />}
                   disabled={addressSaving}
                   onClick={() => {
-                    setForm(empty);
-                    setMapFeedback("");
+                    setForm(emptyCustomerAddress);
                     setAddressOpen(true);
                   }}
                 >
@@ -814,8 +748,7 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
                     variant="outline"
                     disabled={addressSaving}
                     onClick={() => {
-                      setForm(empty);
-                      setMapFeedback("");
+                      setForm(emptyCustomerAddress);
                       setAddressOpen(true);
                     }}
                   >
@@ -949,85 +882,16 @@ export function CustomerAddresses({ initialName }: { initialName: string }) {
             closeOnBackdrop={!addressSaving}
             disableClose={addressSaving}
           >
-            <form onSubmit={submit} className="space-y-4">
-              {message("address-save")}
-              <fieldset disabled={addressSaving} className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {(
-                    [
-                      ["label", "Label", 50],
-                      ["addressLine", "Address line", 550],
-                      ["area", "Area (optional)", 150],
-                      ["city", "City", 100],
-                      ["state", "State", 100],
-                      ["pincode", "PIN", 6],
-                    ] as const
-                  ).map(([key, label, maxLength]) => (
-                    <FormField
-                      key={key}
-                      id={`address-${key}`}
-                      label={label}
-                      required={key !== "area"}
-                      className={key === "addressLine" ? "sm:col-span-2" : ""}
-                    >
-                      <TextInput
-                        id={`address-${key}`}
-                        value={form[key]}
-                        maxLength={maxLength}
-                        required={key !== "area"}
-                        inputMode={key === "pincode" ? "numeric" : undefined}
-                        pattern={
-                          key === "pincode" ? "[1-9][0-9]{5}" : undefined
-                        }
-                        onChange={(e) =>
-                          setForm({ ...form, [key]: e.target.value })
-                        }
-                      />
-                    </FormField>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-4">
-                  <AddressMapPicker
-                    value={pin}
-                    onChange={selectPin}
-                    lookupPin={lookupPin}
-                    disabled={addressSaving}
-                  />
-                  <output className="text-sm text-slate-600">
-                    {pin
-                      ? `Map pin selected. ${mapFeedback}`
-                      : "Map pin optional. You can enter the address manually."}
-                  </output>
-                </div>
-                <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={form.isDefault}
-                    onChange={(e) =>
-                      setForm({ ...form, isDefault: e.target.checked })
-                    }
-                  />{" "}
-                  Set as default address
-                </label>
-              </fieldset>
-              <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
-                <Button
-                  variant="outline"
-                  disabled={addressSaving}
-                  onClick={() => setAddressOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={form.isDefault && defaultBusy && !addressSaving}
-                  isLoading={addressSaving}
-                  leftIcon={<Check className="h-4 w-4" />}
-                >
-                  Save address
-                </Button>
-              </div>
-            </form>
+            {addressOpen && (
+              <CustomerAddressForm
+                draft={form}
+                onChange={setForm}
+                onSave={submit}
+                onCancel={() => setAddressOpen(false)}
+                saving={addressSaving}
+                defaultBusy={defaultBusy}
+              />
+            )}
           </Modal>
         </>
       ) : (

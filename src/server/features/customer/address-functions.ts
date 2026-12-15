@@ -41,8 +41,9 @@ export const saveCustomerAddress = createServerFn({ method: "POST" }).middleware
 		const user = await customer();
 		const { db } = await import("../../../db/index.ts");
 		const { mutateCustomerAddress } = await import("./addresses.server.ts");
-		await mutateCustomerAddress(db, user.id, { kind: "save", data });
-		return { success: true };
+		const id = await mutateCustomerAddress(db, user.id, { kind: "save", data });
+		if (!id) throw new Error("Address could not be saved.");
+		return { success: true, id };
 	});
 
 export const deleteCustomerAddress = createServerFn({ method: "POST" }).middleware([csrfMiddleware])

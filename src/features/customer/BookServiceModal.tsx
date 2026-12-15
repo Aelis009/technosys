@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Pencil, Plus } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Button } from "#/components/ui/Button";
 import { Modal } from "#/components/ui/Modal";
+import { CustomerAddressForm, customerAddressDraft, emptyCustomerAddress, type CustomerAddressDraft } from "#/features/auth/CustomerAddressForm";
 import { bookingCoverageQuery, bookingHoursQuery, bookingOptionsQuery, customerBookingsQuery } from "#/features/bookings/booking-queries";
 import { formatBookingAddress } from "#/features/bookings/booking-address";
 import { useAccountScope } from "#/features/live/live-query";
@@ -11,6 +12,7 @@ import { getAvailabilityClock } from "#/features/technician/availabilitySchedule
 import { paiseToRupees } from "#/lib/rupees";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
 import { sendBookingRequest } from "#/server/features/bookings/customer-requests";
+import { saveCustomerAddress } from "#/server/features/customer/address-functions";
 import type { PublicSubservice } from "#/server/features/service-categories/public";
 
 type Notify = (tone: "success" | "error", message: string) => void;
@@ -38,9 +40,15 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 	const account = scope ?? "signed-out";
 	const optionsQuery = useQuery({ ...bookingOptionsQuery(account), enabled: Boolean(scope) });
 	const options = optionsQuery.data;
-	const [address, setAddress] = useState(initialAddress);
-	const selectedAddress = options?.addresses.find(({ id }) => id === address) ?? options?.addresses[0];
+	const [address, setAddress] = useState<string>();
+	const selectedAddress = address === undefined
+		? options?.addresses.find(({ id }) => id === initialAddress) ?? options?.addresses[0]
+		: options?.addresses.find(({ id }) => id === address);
 	const addressId = selectedAddress?.id ?? "";
+	const [draft, setDraft] = useState<CustomerAddressDraft>();
+	const [savingAddress, setSavingAddress] = useState(false);
+	const [addressesNeedRefresh, setAddressesNeedRefresh] = useState(false);
+	const [addressRevision, setAddressRevision] = useState<number>();
 	const [date, setDate] = useState("");
 	const [slot, setSlot] = useState<{ addressId: string; hour: string }>();
 	const [slotUnavailable, setSlotUnavailable] = useState(false);
@@ -48,14 +56,14 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 	const [requestError, setRequestError] = useState("");
 	const today = getAvailabilityClock(new Date()).today;
 	const coverageQuery = useQuery({
-		...bookingCoverageQuery(account, { addressId, categoryId }, selectedAddress?.pincode),
-		enabled: Boolean(scope && addressId && options?.ready),
+		...bookingCoverageQuery(account, { addressId, categoryId }, selectedAddress?.pincode, addressRevision),
+		enabled: Boolean(scope && addressId && options?.ready && !addressesNeedRefresh),
 	});
 	const coverage = coverageQuery.data;
 	const matchedService = coverage?.find((entry) => entry.id === service.id);
-	const canCheckHours = Boolean(scope && matchedService && date && date >= today);
+	const canCheckHours = Boolean(scope && !addressesNeedRefresh && matchedService && date && date >= today);
 	const hoursQuery = useQuery({
-		...bookingHoursQuery(account, { addressId, categoryId, subcategoryId: service.id, date }, selectedAddress?.pincode),
+		...bookingHoursQuery(account, { addressId, categoryId, subcategoryId: service.id, date }, selectedAddress?.pincode, addressRevision),
 		enabled: canCheckHours,
 	});
 	const hours = canCheckHours ? hoursQuery.data : undefined;
@@ -76,7 +84,37 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 		if (canCheckHours) void hoursQuery.refetch();
 	}
 
-	const canSend = Boolean(matchedService && date >= today && hour && hours?.includes(Number(hour)));
+	const canSend = Boolean(options?.ready && matchedService && date >= today && hour && hours?.includes(Number(hour)));
+
+	function selectAddress(id: string, keepSlot = false) {
+		setAddress(id);
+		setAddressRevision(Date.now());
+		setRequestError("");
+		setSlotUnavailable(false);
+		if (!keepSlot) setSlot(undefined);
+	}
+
+	async function reloadAddresses() {
+		const result = await optionsQuery.refetch();
+		setAddressesNeedRefresh(result.isError);
+	}
+
+	async function saveAddress(values: CustomerAddressDraft) {
+		if (sending || savingAddress) return;
+		setSavingAddress(true);
+		try {
+			const { id } = await saveCustomerAddress({ data: values });
+			await reloadAddresses();
+			selectAddress(id, addressId === id && selectedAddress?.pincode === values.pincode);
+			setDraft(undefined);
+			notify("success", "Address saved.");
+		} catch {
+			notify("error", "Unable to save your address. Try again.");
+		} finally {
+			setSavingAddress(false);
+		}
+	}
+
 	function reportRequestError(message: string) {
 		setRequestError(message);
 		notify("error", message);
@@ -111,9 +149,8 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 		}
 	}
 
-	return (
-		<Modal open onClose={onClose} disableClose={sending} title="Book Service" size="lg">
-			<form onSubmit={submit} className="space-y-4">
+	const bookingForm = (
+		<form onSubmit={submit} className="space-y-4">
 				<div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
 					{service.imageUrl && /^https:\/\//i.test(service.imageUrl) && <img src={service.imageUrl} alt="" className="size-14 rounded-lg object-cover" />}
 					<div>
@@ -126,25 +163,45 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 				{!options && (optionsQuery.isError ? (
 					<BookingAlert>Saved addresses couldn’t be loaded. <button type="button" className="underline" onClick={() => void optionsQuery.refetch()}>Try again</button></BookingAlert>
 				) : <p role="status" className="text-sm text-slate-600">Loading saved addresses…</p>)}
-				{options && !options.ready && (
+				{addressesNeedRefresh && (
 					<BookingAlert>
-						A saved service address, name, verified mobile and verified email are needed to book.{" "}
+						Your address was saved, but the list couldn’t be refreshed.{" "}
+						<button type="button" className="underline" disabled={optionsQuery.isFetching} onClick={() => void reloadAddresses()}>
+							{optionsQuery.isFetching ? "Refreshing addresses…" : "Try again"}
+						</button>
+					</BookingAlert>
+				)}
+				{options && !options.contactReady && (
+					<BookingAlert>
+						A name, verified mobile and verified email are needed to book.{" "}
 						<Link to="/customer/profile" className="font-semibold underline">Update your profile</Link>
 					</BookingAlert>
 				)}
-				{options?.ready && <fieldset disabled={sending} className="space-y-4">
-					<label className="block text-sm font-semibold">
-						Service address
-						<select className={field} value={addressId} onChange={(event) => {
-							setAddress(event.currentTarget.value); setRequestError(""); setSlot(undefined); setSlotUnavailable(false);
-						}}>
-							{options.addresses.map((address) => (
-								<option key={address.id} value={address.id}>{address.label}: {formatBookingAddress(address)}</option>
-							))}
-						</select>
-					</label>
+				{options && !addressesNeedRefresh && <fieldset disabled={sending} className="min-w-0 space-y-4">
+					<div className="space-y-2">
+						{options.addresses.length ? (
+							<label className="block text-sm font-semibold">
+								Service address
+								<select className={field} value={addressId} onChange={(event) => selectAddress(event.currentTarget.value)}>
+									{!addressId && <option value="" disabled>Choose a saved address</option>}
+									{options.addresses.map((address) => (
+										<option key={address.id} value={address.id}>{address.label}: {formatBookingAddress(address)}</option>
+									))}
+								</select>
+							</label>
+						) : <p className="text-sm text-slate-600">Add a service address to check coverage.</p>}
+						<div className="flex flex-wrap gap-2">
+							<Button size="sm" variant="outline" leftIcon={<Plus aria-hidden="true" className="size-4" />}
+								onClick={() => setDraft(emptyCustomerAddress)}>Add New Address</Button>
+							{selectedAddress && (
+								<Button size="sm" variant="outline" leftIcon={<Pencil aria-hidden="true" className="size-4" />}
+									onClick={() => setDraft(customerAddressDraft(selectedAddress))}>Edit Address</Button>
+							)}
+						</div>
+					</div>
+					{options.ready && addressId && <>
 					{!coverage && !checkError && <p role="status" className="text-sm text-slate-600">Checking coverage…</p>}
-					{coverage && !matchedService && <BookingAlert>No provider found for this service in your area. Choose another saved address to check coverage.</BookingAlert>}
+					{coverage && !matchedService && <BookingAlert>No provider found for this service in your area. Choose or add another address to check coverage.</BookingAlert>}
 					{matchedService && (
 						<div className="grid gap-3 sm:grid-cols-2">
 							<label className="text-sm font-semibold">
@@ -168,6 +225,7 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 					{slotUnavailable && matchedService && !!hours?.length && <BookingAlert>Your selected time is no longer available. Choose another slot.</BookingAlert>}
 					{hours?.length === 0 && <BookingAlert>No technician available for this time. Choose another date.</BookingAlert>}
 					{checkError && <BookingAlert>Availability couldn’t be checked. <button type="button" className="underline" onClick={recheck}>Try again</button></BookingAlert>}
+					</>}
 				</fieldset>}
 				{requestError && <BookingAlert>{requestError}</BookingAlert>}
 				<div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
@@ -177,7 +235,27 @@ export function BookServiceModal({ categoryId, service, initialAddress, onClose,
 					</div>
 					<Button type="submit" isLoading={sending} disabled={!canSend}>Send Request</Button>
 				</div>
-			</form>
+		</form>
+	);
+
+	return (
+		<Modal
+			open
+			onClose={draft ? () => setDraft(undefined) : onClose}
+			disableClose={sending || savingAddress}
+			title={draft ? (draft.id ? "Edit Address" : "Add New Address") : "Book Service"}
+			size="lg"
+		>
+			{draft ? (
+				<CustomerAddressForm
+					draft={draft}
+					onChange={setDraft}
+					onSave={(values) => void saveAddress(values)}
+					onCancel={() => setDraft(undefined)}
+					saving={savingAddress}
+					cancelLabel="Back to booking"
+				/>
+			) : bookingForm}
 		</Modal>
 	);
 }
