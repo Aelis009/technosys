@@ -5,6 +5,26 @@
 	50% { opacity: 1; scale: 1.08; }
 }
 
+@keyframes plan-wave-drift {
+	to { transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.plan-wave {
+		animation: plan-wave-drift 12s linear infinite;
+		animation-delay: var(--wave-offset, 0s);
+	}
+	.plan-wave:nth-child(2) {
+		animation-duration: 9s;
+		animation-direction: reverse;
+	}
+	.plan-wave:last-child {
+		animation-duration: 16s;
+	}
+	.plan-card:nth-child(3n + 2) { --wave-offset: -4s; }
+	.plan-card:nth-child(3n) { --wave-offset: -8s; }
+}
+
 @keyframes toast-in {
 	from { opacity: 0; transform: translateX(115%); }
 	to { opacity: 1; transform: translateX(0); }

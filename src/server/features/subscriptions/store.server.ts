@@ -166,7 +166,7 @@ export function startPurchase(
 			)
 			.orderBy(desc(purchases.createdAt))
 			.limit(1);
-		if (pending) return pending;
+		if (pending) return { order: pending, reused: true };
 		const id = randomUUID();
 		const providerOrderId = await createOrder(plan.pricePaise, id);
 		const [order] = await tx
@@ -181,7 +181,7 @@ export function startPurchase(
 				coins: plan.coins,
 			})
 			.returning();
-		return order;
+		return { order, reused: false };
 	});
 }
 
@@ -209,9 +209,17 @@ export async function checkOwnedPurchase(
 	if (!order) return "unavailable" as const;
 	if (order.paidAt) return "paid" as const;
 
-	const captured = (await listPayments(order.providerOrderId)).filter((payment) => matchesCapturedPayment(order, payment));
+	const payments = await listPayments(order.providerOrderId);
+	const captured = payments.filter((payment) => matchesCapturedPayment(order, payment));
 	if (captured.length > 1) return "unavailable" as const;
-	if (captured.length === 0) return "pending" as const;
+	if (captured.length === 0) {
+		// Only an untouched order or one with exclusively failed attempts can reopen.
+		if (payments.every((payment) => payment.status === "failed")) return "unpaid" as const;
+		if (payments.some((payment) => payment.status === "captured" || payment.status === "refunded")) {
+			return "unavailable" as const;
+		}
+		return "pending" as const;
+	}
 	const result = await applyCapturedPayment(captured[0], technicianId, database);
 	return result === "paid" ? "paid" as const : "unavailable" as const;
 }

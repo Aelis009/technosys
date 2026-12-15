@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { CalendarDays, ClipboardList, Clock3, Coins, MapPin, Phone, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
@@ -14,7 +14,8 @@ import { VisitCodeDialog } from "#/features/bookings/VisitCodeDialog";
 import { technicianBookingsQuery } from "#/features/bookings/booking-queries";
 import { accountScope, useAccountScope } from "#/features/live/live-query";
 import { paiseToRupees } from "#/lib/rupees";
-import { getRouteEntry } from "#/server/auth/state";
+import { TechnicianStatus } from "#/features/technician/TechnicianStatus";
+import { technicianWorkspaceAccess } from "#/features/technician/workspace-access";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
 import { bookingPageSize } from "#/server/features/bookings/booking-pagination";
 import { technicianBookingsSearch, technicianBookingView } from "#/server/features/bookings/technician-bookings-model";
@@ -23,14 +24,7 @@ import type { getTechnicianBookings } from "#/server/features/bookings/technicia
 
 export const Route = createFileRoute("/technician/bookings")({
 	validateSearch: technicianBookingsSearch,
-	beforeLoad: ({ context }) => {
-		const entry = getRouteEntry(context.auth);
-		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
-		if (entry.status === "authenticated" && entry.user.roles.includes("technician") && !entry.eligible) {
-			throw redirect({ to: "/technician/status" });
-		}
-		return { entry };
-	},
+	beforeLoad: technicianWorkspaceAccess,
 	loaderDeps: ({ search }) => ({ view: search.view, page: search.page ?? 1 }),
 	loader: ({ context: { entry, auth, queryClient }, deps: { view, page } }) => {
 		const scope = accountScope(auth);
@@ -48,9 +42,10 @@ const dateFormat = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZ
 const coinFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
 function TechnicianBookingsPage() {
-	const { entry } = Route.useRouteContext();
+	const { entry, pendingVerification } = Route.useRouteContext();
 	const { view, page = 1 } = Route.useSearch();
 	const bookings = Route.useLoaderData();
+	if (pendingVerification) return <TechnicianStatus />;
 	if (entry.status !== "authenticated" || !entry.user.roles.includes("technician") || !entry.eligible) {
 		return <PublicLayout><p role="alert">This page is only available to approved, active technicians.</p></PublicLayout>;
 	}

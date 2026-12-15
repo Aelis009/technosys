@@ -1,17 +1,25 @@
-export function PackageStats({
-	stats,
-}: {
-	stats: Array<{ label: string; value: number | string }>;
-}) {
+import { CreditCard, History, Package } from "lucide-react";
+
+export function PackageStats({ plans, paid, total }: { plans: number; paid: number; total: number }) {
+	const stats = [
+		{ label: "Available Plans", value: plans, icon: Package, color: "text-slate-950", badge: "bg-blue-100 text-blue-600" },
+		{ label: "Successful Purchases", value: paid, icon: CreditCard, color: "text-emerald-700", badge: "bg-emerald-100 text-emerald-600" },
+		{ label: "Total Transactions", value: total, icon: History, color: "text-purple-700", badge: "bg-purple-100 text-purple-600" },
+	];
 	return (
-		<dl className="grid gap-3 sm:grid-cols-3">
-			{stats.map(({ label, value }) => (
+		<dl className="grid grid-cols-3 gap-2 sm:gap-5">
+			{stats.map(({ label, value, icon: Icon, color, badge }) => (
 				<div
-					className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+					className="flex min-w-0 flex-col-reverse justify-end gap-1 rounded-2xl border border-slate-100 bg-white p-3 shadow-md shadow-slate-900/8 sm:p-5 lg:relative lg:pr-20"
 					key={label}
 				>
-					<dt className="text-sm text-slate-600">{label}</dt>
-					<dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
+					<dt className="text-xs text-slate-600 sm:text-sm">
+						{label}
+						<span className={`absolute top-1/2 right-5 hidden size-11 -translate-y-1/2 place-items-center rounded-xl lg:grid ${badge}`}>
+							<Icon aria-hidden="true" className="size-5" />
+						</span>
+					</dt>
+					<dd className={`break-words text-xl font-bold tabular-nums sm:text-2xl ${color}`}>{value}</dd>
 				</div>
 			))}
 		</dl>

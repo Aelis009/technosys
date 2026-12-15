@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { CalendarDays, ClipboardList, MessageSquare, Star, UserRound } from "lucide-react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
@@ -9,19 +9,13 @@ import { RatingStars, ratingValues } from "#/features/bookings/RatingStars";
 import { technicianFeedbackQuery } from "#/features/bookings/booking-queries";
 import { accountScope, useAccountScope } from "#/features/live/live-query";
 import { formatIndiaDate } from "#/lib/india-date";
-import { getRouteEntry } from "#/server/auth/state";
+import { TechnicianStatus } from "#/features/technician/TechnicianStatus";
+import { technicianWorkspaceAccess } from "#/features/technician/workspace-access";
 import { technicianFeedbackPageSize, technicianFeedbackSearch } from "#/server/features/bookings/technician-bookings-model";
 
 export const Route = createFileRoute("/technician/feedback")({
 	validateSearch: technicianFeedbackSearch,
-	beforeLoad: ({ context }) => {
-		const entry = getRouteEntry(context.auth);
-		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
-		if (entry.status === "authenticated" && entry.user.roles.includes("technician") && !entry.eligible) {
-			throw redirect({ to: "/technician/status" });
-		}
-		return { entry };
-	},
+	beforeLoad: technicianWorkspaceAccess,
 	loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
 	loader: ({ context: { entry, auth, queryClient }, deps: { page } }) => {
 		const scope = accountScope(auth);
@@ -35,7 +29,7 @@ export const Route = createFileRoute("/technician/feedback")({
 const distributionColors = ["bg-red-500", "bg-orange-500", "bg-amber-500", "bg-blue-500", "bg-emerald-500"];
 
 function TechnicianFeedbackPage() {
-	const { entry } = Route.useRouteContext();
+	const { entry, pendingVerification } = Route.useRouteContext();
 	const initial = Route.useLoaderData();
 	const { page = 1 } = Route.useSearch();
 	const navigate = Route.useNavigate();
@@ -46,6 +40,7 @@ function TechnicianFeedbackPage() {
 		enabled: Boolean(scope && allowed),
 		initialData: initial ?? undefined,
 	});
+	if (pendingVerification) return <TechnicianStatus />;
 	if (!allowed) {
 		return <PublicLayout><p role="alert">Feedback is only available to approved, active technicians.</p></PublicLayout>;
 	}

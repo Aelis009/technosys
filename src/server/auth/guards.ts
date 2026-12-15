@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { db } from "../../db/index.ts";
 import { technicianProfiles } from "../../db/schema.ts";
 import {
@@ -44,11 +44,17 @@ export async function requireApprovedActiveTechnician(): Promise<AuthenticatedTe
 	return { ...user, technicianProfileId: profile.id };
 }
 
-// Pending and rejected applicants retain their existing profile-edit access.
+// Recheck this condition under the row lock as well as before uploads or OTPs.
+export const writableTechnicianProfile = and(
+	isNull(technicianProfiles.archivedAt),
+	ne(technicianProfiles.activeStatus, "suspended"),
+	ne(technicianProfiles.verificationStatus, "pending"),
+);
+
 export async function requireTechnicianWritable(): Promise<AuthenticatedTechnician> {
 	const user = await requireRole("technician");
-	const [profile] = await db.select({ id: technicianProfiles.id, activeStatus: technicianProfiles.activeStatus, archivedAt: technicianProfiles.archivedAt })
-		.from(technicianProfiles).where(eq(technicianProfiles.userId, user.id)).limit(1);
-	if (!profile || profile.archivedAt || profile.activeStatus === "suspended") throw new AuthorizationError();
+	const [profile] = await db.select({ id: technicianProfiles.id })
+		.from(technicianProfiles).where(and(eq(technicianProfiles.userId, user.id), writableTechnicianProfile)).limit(1);
+	if (!profile) throw new AuthorizationError();
 	return { ...user, technicianProfileId: profile.id };
 }

@@ -9,7 +9,7 @@ export const customerAddressSchema = z.object({
 	id: z.string().uuid().optional(),
 	label: text(50),
 	addressLine: text(550),
-	area: z.string().trim().max(150),
+	area: text(150),
 	city: text(100),
 	state: text(100),
 	pincode: z.string().trim().regex(/^[1-9]\d{5}$/, "Enter a valid six-digit PIN."),

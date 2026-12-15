@@ -6,7 +6,7 @@ import { Button } from "../ui/Button";
 import { UserAvatar } from "../ui/UserAvatar";
 import { AppNavLink } from "./AppNavLink";
 import { type LogoHome, MobileNavigation } from "./MobileNavigation";
-import type { LayoutUser, NavItem } from "./navigation";
+import { isTechnicianPending, type LayoutUser, type NavItem } from "./navigation";
 
 const technicianStatusDot = {
 	active: "bg-emerald-600",
@@ -110,7 +110,7 @@ export function DashboardShell({
 						<Link to={homeTo} className="rounded-lg" aria-label="Technosys home">
 							<BrandLogo
 								subtitle={portalSubtitle}
-								className={user.technicianStatus ? "max-[420px]:[&>span]:hidden" : undefined}
+								className={user.technicianStatus ? "max-[520px]:[&>span]:hidden" : undefined}
 							/>
 						</Link>
 					</div>
@@ -128,7 +128,11 @@ export function DashboardShell({
 					<div className="flex min-w-0 items-center gap-2 sm:gap-3">
 						{headerSlot}
 
-						{user.technicianStatus ? (
+						{isTechnicianPending(user.technicianStatus) ? (
+							<span className="shrink-0 rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+								In review
+							</span>
+						) : user.technicianStatus ? (
 							<span className="shrink-0" title={`Account status: ${user.technicianStatus.activeStatus}`}>
 								<span
 									aria-hidden="true"
@@ -142,16 +146,16 @@ export function DashboardShell({
 							<Link
 								to={profileTo}
 								preload={false}
-								className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-50 sm:px-2"
+								className={`flex min-w-0 items-center gap-2 rounded-lg py-1 hover:bg-slate-50 sm:px-2 ${user.technicianStatus ? "shrink-0 sm:shrink" : "px-1.5"}`}
 							>
-								<span className="hidden shrink-0 sm:inline-flex">
+								<span className={user.technicianStatus ? "inline-flex shrink-0" : "hidden shrink-0 sm:inline-flex"}>
 									<UserAvatar
 										name={user.name}
 										imageUrl={user.profileImageUrl}
 										size="sm"
 									/>
 								</span>
-								<span className="max-w-36 truncate text-sm font-medium text-slate-700">
+								<span className={`max-w-36 truncate text-sm font-medium text-slate-700 ${user.technicianStatus ? "max-sm:sr-only" : ""}`}>
 									{user.name}
 								</span>
 							</Link>

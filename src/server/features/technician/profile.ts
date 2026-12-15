@@ -26,9 +26,8 @@ export const saveOwnTechnicianProfile = createServerFn({ method: "POST" })
 	.middleware([csrfMiddleware])
 	.validator((raw: unknown) => technicianBasicDetailsSchema.parse(raw))
 	.handler(async ({ data }) => {
-		const { requireTechnicianWritable } = await import("../../auth/guards.ts");
-		await requireTechnicianWritable();
-		const { user, profile } = await ownProfile();
+		const { requireTechnicianWritable, writableTechnicianProfile } = await import("../../auth/guards.ts");
+		const user = await requireTechnicianWritable();
 		const { db } = await import("../../../db/index.ts");
 		const { users, technicianProfiles, addresses } = await import("../../../db/schema.ts");
 		const { and, eq } = await import("drizzle-orm");
@@ -37,8 +36,9 @@ export const saveOwnTechnicianProfile = createServerFn({ method: "POST" })
 			const now = new Date();
 			// Serialize creation of a missing default address for this owner.
 			await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for("update");
-			const [locked] = await tx.select({ activeStatus: technicianProfiles.activeStatus, archivedAt: technicianProfiles.archivedAt }).from(technicianProfiles).where(eq(technicianProfiles.id, profile.id)).for("update");
-			if (!locked || locked.archivedAt || locked.activeStatus === "suspended") throw new AuthorizationError();
+			const [profile] = await tx.select({ id: technicianProfiles.id }).from(technicianProfiles)
+				.where(and(eq(technicianProfiles.id, user.technicianProfileId), eq(technicianProfiles.userId, user.id), writableTechnicianProfile)).for("update");
+			if (!profile) throw new AuthorizationError();
 			await tx.update(users).set({ name: data.name, updatedAt: now }).where(eq(users.id, user.id));
 			await tx.update(technicianProfiles).set({
 				gender: data.gender || null, dateOfBirth: data.dateOfBirth || null, updatedAt: now,

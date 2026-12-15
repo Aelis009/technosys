@@ -69,6 +69,10 @@ export function getCustomerNavItems(): NavItem[] {
 	];
 }
 
+export function isTechnicianPending(status: TechnicianLayoutStatus | null | undefined) {
+	return status?.verificationStatus === "pending" && status.activeStatus !== "suspended";
+}
+
 export function getTechnicianNavItems(user: LayoutUser): NavItem[] {
 	const status: NavItem = {
 		id: "status",
@@ -77,8 +81,9 @@ export function getTechnicianNavItems(user: LayoutUser): NavItem[] {
 		exact: true,
 	};
 	if (
-		user.technicianStatus?.verificationStatus !== "approved" ||
-		user.technicianStatus.activeStatus !== "active"
+		!isTechnicianPending(user.technicianStatus) &&
+		(user.technicianStatus?.verificationStatus !== "approved" ||
+			user.technicianStatus.activeStatus !== "active")
 	)
 		return [status];
 	return [
@@ -97,11 +102,6 @@ export function getTechnicianNavItems(user: LayoutUser): NavItem[] {
 			id: "bookings",
 			label: "Bookings",
 			to: "/technician/bookings",
-		},
-		{
-			id: "subscription",
-			label: "Subscription",
-			to: "/technician/subscription",
 		},
 		{
 			id: "feedback",

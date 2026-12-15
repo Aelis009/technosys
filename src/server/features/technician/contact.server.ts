@@ -2,6 +2,7 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { db as appDb } from "../../../db/index.ts";
 import { loginAttempts, otpVerifications, technicianProfiles, users } from "../../../db/schema.ts";
+import { writableTechnicianProfile } from "../../auth/guards.ts";
 import { verifyPassword } from "../../auth/password.ts";
 
 type Database = Omit<typeof appDb, "$client">;
@@ -25,7 +26,7 @@ async function lockOwner(tx: Parameters<Parameters<Database["transaction"]>[0]>[
 	const [user] = await tx.select({
 		id: users.id, passwordHash: users.passwordHash, email: users.email, mobile: users.mobile,
 	}).from(users).innerJoin(technicianProfiles, eq(technicianProfiles.userId, users.id))
-		.where(and(eq(users.id, owner), eq(users.accountType, "technician"), eq(users.isActive, true), ne(technicianProfiles.activeStatus, "suspended"), isNull(technicianProfiles.archivedAt))).for("update");
+		.where(and(eq(users.id, owner), eq(users.accountType, "technician"), eq(users.isActive, true), writableTechnicianProfile)).for("update");
 	return user;
 }
 

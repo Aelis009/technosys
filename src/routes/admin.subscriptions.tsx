@@ -525,11 +525,13 @@ function AdminSubscriptions() {
 								required
 							/>
 						</FormField>
-						<FormField id="subscription-description" label="Description">
+						<FormField id="subscription-description" label="Description" hint="Enter one checklist item per line for the technician plan card.">
 							<TextareaInput
 								id="subscription-description"
+								aria-describedby="subscription-description-hint"
 								name="description"
 								defaultValue={draft.description}
+								rows={4}
 								maxLength={500}
 							/>
 						</FormField>

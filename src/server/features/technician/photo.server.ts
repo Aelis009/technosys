@@ -8,7 +8,7 @@ import { replacePrivatePhoto } from "../customer/photo.server.ts";
 import { MAX_IDENTITY_DOCUMENT_BYTES, validateIdentityDocument } from "./identityDocument.ts";
 import { readBoundedRequestBody } from "./registrationRequest.ts";
 import { requireRegistrationCloudinary } from "./registration.ts";
-import { requireTechnicianWritable } from "../../auth/guards.ts";
+import { requireTechnicianWritable, writableTechnicianProfile } from "../../auth/guards.ts";
 
 async function cleanup(userId: string, id: string | null) {
 	if (!id || !/^technosys\/technician-photos\/[a-z0-9-]+$/i.test(id)) return;
@@ -57,9 +57,9 @@ export async function handleTechnicianPhotoChange(request: Request, technicianId
 		}, async (asset) => db.transaction(async (tx) => {
 			const [lockedUser] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, user.id), eq(users.accountType, "technician"))).for("update");
 			if (!lockedUser) throw new AuthorizationError();
-			const [profile] = await tx.select({ publicId: technicianProfiles.profileImagePublicId, activeStatus: technicianProfiles.activeStatus, archivedAt: technicianProfiles.archivedAt }).from(technicianProfiles)
-				.where(and(eq(technicianProfiles.id, technicianId), eq(technicianProfiles.userId, user.id))).for("update");
-			if (!profile || profile.archivedAt || profile.activeStatus === "suspended") throw new AuthorizationError();
+			const [profile] = await tx.select({ publicId: technicianProfiles.profileImagePublicId }).from(technicianProfiles)
+				.where(and(eq(technicianProfiles.id, technicianId), eq(technicianProfiles.userId, user.id), writableTechnicianProfile)).for("update");
+			if (!profile) throw new AuthorizationError();
 			await tx.update(technicianProfiles).set({
 				profileImagePublicId: asset?.publicId ?? null, profileImageUrl: asset?.secureUrl ?? null, updatedAt: new Date(),
 			}).where(and(eq(technicianProfiles.id, technicianId), eq(technicianProfiles.userId, user.id)));

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import {
 	BadgeCheck,
 	Camera,
@@ -57,7 +57,7 @@ const fieldClass = "min-w-0 break-words";
 const technicianProfileQuery = (scope: string) =>
 	liveQuery(scope, ["technician-profile"], ["profile", "catalog"], ({ signal }) => getTechnicianProfilePage({ signal }));
 const addressFields = [
-	["addressLine", "Address line"],
+	["addressLine", "Shop number and name"],
 	["area", "Area"],
 	["city", "City"],
 	["state", "State"],
@@ -325,16 +325,17 @@ function TechnicianProfile() {
 				.filter(Boolean)
 				.join(", ")
 		: "";
-	const editDisabled = suspended || !profile;
+	const pending = !suspended && verificationStatus === "pending";
+	const editable = Boolean(entry.profile) && !suspended && !pending;
 
 	return (
 		<TechnicianLayout
 			user={{ ...entry.user, technicianStatus: entry.profile, profileImageUrl }}
 			pageTitle="Profile"
-			pageDescription="Manage your account, contact information and service details."
+			pageDescription={pending ? "View the details you submitted for verification." : "Manage your account, contact information and service details."}
 		>
 			<Toast message={toast} onDismiss={dismissToast} />
-			<div className="space-y-6">
+			<div key={editable ? "editable" : "read-only"} className="space-y-6">
 				<section
 					className={`${cardClass} overflow-hidden`}
 					aria-labelledby="account-summary-heading"
@@ -381,7 +382,7 @@ function TechnicianProfile() {
 							</div>
 						</div>
 						<div className="flex shrink-0 flex-wrap gap-2">
-							{!suspended ? (
+							{editable ? (
 								<Button
 									variant="outline"
 									leftIcon={<Camera aria-hidden="true" className="size-4" />}
@@ -426,6 +427,11 @@ function TechnicianProfile() {
 											: "Please contact support."}{" "}
 										Profile is read-only.
 									</>
+								) : pending ? (
+									<>
+										Account verification is pending. Your profile is read-only during review.{" "}
+										<Link to="/technician/status" className="font-semibold underline underline-offset-2">View application status</Link>
+									</>
 								) : (
 									<>
 										Your account is {verificationStatus.toLowerCase()}. Some
@@ -459,20 +465,19 @@ function TechnicianProfile() {
 								title="Personal Details & Address"
 								description="Your profile and primary address."
 							/>
-							{!editDisabled ? (
+							{editable && profile ? (
 								<Button
-									
 									size="sm"
 									className="shrink-0"
 									leftIcon={<Pencil aria-hidden="true" className="size-4" />}
 									onClick={() => {
-										setAddressDraft(profile ? {
+										setAddressDraft({
 											addressLine: profile.addressLine,
 											area: profile.area,
 											city: profile.city,
 											state: profile.state,
 											pincode: profile.pincode,
-										} : null);
+										});
 										setPin(undefined);
 										setMapFeedback("");
 										setDetailsKey((key) => key + 1);
@@ -523,7 +528,7 @@ function TechnicianProfile() {
 							id="contact-security-heading"
 							icon={ShieldCheck}
 							title="Contact & Security"
-							description="Keep your contact details current and verified."
+							description={pending ? "Your registered mobile number and email." : "Keep your contact details current and verified."}
 						/>
 						<div className="divide-y divide-slate-100">
 							{profile ? (
@@ -535,7 +540,7 @@ function TechnicianProfile() {
 										refresh={async () => {
 											await refetch();
 										}}
-										editable={!suspended}
+										editable={editable}
 									/>
 									<ContactEditor
 										kind="email"
@@ -544,7 +549,7 @@ function TechnicianProfile() {
 										refresh={async () => {
 											await refetch();
 										}}
-										editable={!suspended}
+										editable={editable}
 									/>
 								</>
 							) : (
@@ -556,7 +561,7 @@ function TechnicianProfile() {
 					</section>
 				</div>
 				<div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-2 lg:gap-6">
-					<div className="grid min-w-0 gap-5 lg:gap-6">
+					{!pending && <div className="grid min-w-0 gap-5 lg:gap-6">
 						{services ? (
 							<ServiceRequests
 								data={services}
@@ -573,8 +578,8 @@ function TechnicianProfile() {
 								</p>
 							</section>
 						)}
-					</div>
-					<div className="grid min-w-0 gap-5 lg:gap-6">
+					</div>}
+					<div className={pending ? "contents" : "grid min-w-0 gap-5 lg:gap-6"}>
 						{bank ? (
 							<BankEditor
 								bank={bank}
@@ -582,7 +587,7 @@ function TechnicianProfile() {
 									await refetch();
 								}}
 								notify={notify}
-								editable={!suspended}
+								editable={editable}
 							/>
 						) : (
 							<section className={cardClass}>
@@ -599,7 +604,7 @@ function TechnicianProfile() {
 									await refetch();
 								}}
 								notify={notify}
-								editable={!suspended}
+								editable={editable}
 							/>
 						) : (
 							<section className={cardClass}>
@@ -619,7 +624,7 @@ function TechnicianProfile() {
 			</div>
 
 			<Modal
-				open={detailsOpen}
+				open={editable && detailsOpen}
 				onClose={() => {
 					if (!detailsBusy) {
 						setDetailsOpen(false);
@@ -724,7 +729,7 @@ function TechnicianProfile() {
 			</Modal>
 
 			<Modal
-				open={photoOpen}
+				open={editable && photoOpen}
 				onClose={() => {
 					if (!photoBusy) {
 						setPhotoOpen(false);

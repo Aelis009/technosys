@@ -81,26 +81,37 @@ export const beginSubscriptionPurchase = createServerFn({ method: "POST" })
 			"../../auth/guards.ts"
 		);
 		const { technicianProfileId } = await requireApprovedActiveTechnician();
-		const { createGatewayOrder, getRazorpayTestAccess } = await import(
+		const { createGatewayOrder, getRazorpayTestAccess, listGatewayOrderPayments } = await import(
 			"./razorpay.server.ts"
 		);
 		const config = getRazorpayTestAccess();
 		if (!config.ok) return null;
-		const { startPurchase } = await import("./store.server.ts");
+		const { startPurchase, checkOwnedPurchase } = await import("./store.server.ts");
 		try {
-			const order = await startPurchase(
+			const purchase = await startPurchase(
 				technicianProfileId,
 				data.packageId,
 				(amount, receipt) => createGatewayOrder(config, amount, receipt),
 			);
-			return order
-				? {
-						orderId: order.providerOrderId,
-						amount: order.pricePaise,
-						name: order.packageName,
-						keyId: config.keyId,
-					}
-				: null;
+			if (!purchase) return null;
+			const { order, reused } = purchase;
+			// A missed callback can leave a captured Razorpay order locally unpaid.
+			// Reconcile outside the order creation lock before returning it to checkout.
+			if (reused) {
+				const status = await checkOwnedPurchase(
+					technicianProfileId, order.id,
+					(orderId) => listGatewayOrderPayments(config, orderId),
+				);
+				if (status !== "unpaid") return { status };
+			}
+			return {
+				status: "checkout" as const,
+				purchaseId: order.id,
+				orderId: order.providerOrderId,
+				amount: order.pricePaise,
+				name: order.packageName,
+				keyId: config.keyId,
+			};
 		} catch {
 			console.error("Unable to create a subscription checkout.");
 			return null;

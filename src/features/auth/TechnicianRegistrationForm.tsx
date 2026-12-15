@@ -21,10 +21,10 @@ const selectStyle =
 const addressInputs = [
 	{
 		name: "addressLine",
-		label: "Address line",
+		label: "Shop number and name",
 		maxLength: 550,
 		autoComplete: "street-address",
-		placeholder: "e.g. Flat 12, Green Society",
+		placeholder: "e.g. Shop No. 12, Patel Electricals",
 	},
 	{
 		name: "area",

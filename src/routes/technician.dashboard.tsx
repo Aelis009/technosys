@@ -1,20 +1,14 @@
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { IncomingBookingRequests } from "#/features/technician/IncomingBookingRequests";
-import { getRouteEntry } from "#/server/auth/state";
+import { TechnicianStatus } from "#/features/technician/TechnicianStatus";
+import { technicianWorkspaceAccess } from "#/features/technician/workspace-access";
 import { technicianOffersQuery } from "#/features/bookings/booking-queries";
 import { accountScope } from "#/features/live/live-query";
 
 export const Route = createFileRoute("/technician/dashboard")({
-	beforeLoad: ({ context }) => {
-		const entry = getRouteEntry(context.auth);
-		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
-		if (entry.status === "authenticated" && entry.user.roles.includes("technician") && !entry.eligible) {
-			throw redirect({ to: "/technician/status" });
-		}
-		return { entry };
-	},
+	beforeLoad: technicianWorkspaceAccess,
 	loader: ({ context: { entry, auth, queryClient } }) => {
 		const scope = accountScope(auth);
 		return scope && entry.status === "authenticated" && entry.eligible && entry.user.roles.includes("technician")
@@ -25,8 +19,9 @@ export const Route = createFileRoute("/technician/dashboard")({
 });
 
 function TechnicianIncomingRequests() {
-	const { entry } = Route.useRouteContext();
+	const { entry, pendingVerification } = Route.useRouteContext();
 	const data = Route.useLoaderData();
+	if (pendingVerification) return <TechnicianStatus />;
 	if (entry.status !== "authenticated" || !entry.user.roles.includes("technician") || !entry.eligible) {
 		return (
 			<PublicLayout>

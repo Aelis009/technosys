@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { Package } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { Button } from "#/components/ui/Button";
@@ -8,9 +9,11 @@ import { Pagination } from "#/components/ui/Pagination";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { accountScope, liveQuery, useAccountScope } from "#/features/live/live-query";
+import { PackageCard } from "#/features/subscriptions/PackageCard";
 import { PackageStats } from "#/features/subscriptions/PackageStats";
 import { loadRazorpayCheckout } from "#/features/subscriptions/razorpayCheckout";
-import { getRouteEntry } from "#/server/auth/state";
+import { TechnicianStatus } from "#/features/technician/TechnicianStatus";
+import { technicianWorkspaceAccess } from "#/features/technician/workspace-access";
 import {
 	beginSubscriptionPurchase,
 	checkSubscriptionPurchase,
@@ -25,17 +28,7 @@ import {
 
 export const Route = createFileRoute("/technician/subscription")({
 	validateSearch: (raw) => historySearch.safeParse(raw).data ?? {},
-	beforeLoad: ({ context }) => {
-		const entry = getRouteEntry(context.auth);
-		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
-		if (
-			entry.status === "authenticated" &&
-			entry.user.roles.includes("technician") &&
-			!entry.eligible
-		)
-			throw redirect({ to: "/technician/status" });
-		return { entry };
-	},
+	beforeLoad: technicianWorkspaceAccess,
 	loaderDeps: ({ search }) => search,
 	loader: ({ context: { entry, auth, queryClient }, deps }) => {
 		const scope = accountScope(auth);
@@ -51,12 +44,11 @@ const purchaseDate = new Intl.DateTimeFormat("en-IN", {
 	timeStyle: "short",
 	timeZone: "Asia/Kolkata",
 });
-const planColors = ["bg-blue-700", "bg-violet-700", "bg-fuchsia-700"];
 const technicianSubscriptionsQuery = (scope: string, data: ReturnType<typeof historySearch.parse>) =>
 	liveQuery(scope, ["technician-subscriptions", data], ["wallet"], ({ signal }) => getTechnicianSubscriptions({ data, signal }));
 
 function TechnicianSubscriptions() {
-	const { entry } = Route.useRouteContext();
+	const { entry, pendingVerification } = Route.useRouteContext();
 	const initial = Route.useLoaderData();
 	const search = Route.useSearch();
 	const scope = useAccountScope();
@@ -66,11 +58,13 @@ function TechnicianSubscriptions() {
 		enabled: Boolean(scope && entry.status === "authenticated" && entry.user.roles.includes("technician") && entry.eligible),
 	});
 	const navigate = Route.useNavigate();
-	const [busy, setBusy] = useState<string | null>(null);
+	const [busyPlan, setBusyPlan] = useState<string | null>(null);
+	const checkout = useRef<AbortController | null>(null);
+	useEffect(() => () => checkout.current?.abort(), []);
 	const [refreshing, setRefreshing] = useState(false);
-	const [checking, setChecking] = useState<Partial<Record<string, boolean>>>({});
 	const [notice, setNotice] = useState("");
 	const { toast, notify, dismissToast } = useToast();
+	if (pendingVerification) return <TechnicianStatus />;
 	if (
 		entry.status !== "authenticated" ||
 		!entry.user.roles.includes("technician") ||
@@ -86,14 +80,38 @@ function TechnicianSubscriptions() {
 			</PublicLayout>
 		);
 
+	function showPaymentStatus(status: Awaited<ReturnType<typeof checkSubscriptionPurchase>>) {
+		if (status === "paid") {
+			notify("success", "Payment confirmed. Wallet balance updated.");
+		} else if (status === "unpaid") {
+			setNotice("Checkout closed. Check Purchase History for the payment status.");
+		} else if (status === "pending") {
+			setNotice("Your payment is still processing. Use Refresh status in Purchase History before trying again.");
+		} else {
+			notify("error", "Could not verify the payment. Use Refresh status in Purchase History.");
+		}
+	}
+
 	async function buy(packageId: string) {
-		if (busy || !data?.checkoutReady) return;
-		setBusy(packageId);
+		if (busyPlan === packageId || !data?.checkoutReady) return;
+		// A plan switch during setup must not open a second Razorpay dialog.
+		checkout.current?.abort();
+		checkout.current = new AbortController();
+		const { signal } = checkout.current;
+		setBusyPlan(packageId);
 		setNotice("");
 		try {
 			const Razorpay = await loadRazorpayCheckout();
-			const order = await beginSubscriptionPurchase({ data: { packageId } });
+			if (signal.aborted) return;
+			const order = await beginSubscriptionPurchase({ data: { packageId }, signal });
+			if (signal.aborted) return;
 			if (!order) throw new Error();
+			if (order.status !== "checkout") {
+				setBusyPlan(null);
+				showPaymentStatus(order.status);
+				void refetch();
+				return;
+			}
 			let confirming = false;
 			new Razorpay({
 				key: order.keyId,
@@ -103,14 +121,15 @@ function TechnicianSubscriptions() {
 				name: "Technosys",
 				description: order.name,
 				modal: {
-					ondismiss: () => {
-						if (!confirming) {
-							setBusy(null);
-							setNotice(
-								"Checkout closed. Check Purchase History for the payment status.",
-							);
-							void refetch();
+					ondismiss: async () => {
+						if (confirming || signal.aborted) return;
+						const status = await checkSubscriptionPurchase({ data: { purchaseId: order.purchaseId } })
+							.catch(() => "unavailable" as const);
+						if (!signal.aborted && !confirming) {
+							showPaymentStatus(status);
+							setBusyPlan(null);
 						}
+						void refetch();
 					},
 				},
 				handler: async (payment) => {
@@ -124,39 +143,41 @@ function TechnicianSubscriptions() {
 							},
 						});
 						if (ok) notify("success", "Payment confirmed. Coins added to your wallet.");
-						else setNotice("Payment is not confirmed yet. Use Check payment in Purchase History before trying again.");
+						else if (!signal.aborted) setNotice("Payment is not confirmed yet. Use Refresh status in Purchase History before trying again.");
 						await refetch();
 					} catch {
-						notify("error", "Could not refresh the payment status. Use Check payment in Purchase History.");
+						notify("error", "Could not verify the payment. Use Refresh status in Purchase History.");
 					} finally {
-						setBusy(null);
+						if (!signal.aborted) setBusyPlan(null);
 					}
 				},
 			}).open();
 		} catch {
+			if (signal.aborted) return;
 			notify("error", "Unable to open Razorpay checkout. Try again later.");
-			setBusy(null);
+			setBusyPlan(null);
 		}
 	}
 
-	async function checkPayment(purchaseId: string) {
-		if (checking[purchaseId]) return;
-		setChecking((current) => ({ ...current, [purchaseId]: true }));
+	async function refreshHistory() {
+		if (refreshing || !data) return;
+		setRefreshing(true);
 		setNotice("");
 		try {
-			const result = await checkSubscriptionPurchase({ data: { purchaseId } });
-			if (result === "paid") {
-				notify("success", "Payment confirmed. Coins added to your wallet.");
-				await refetch();
-			} else if (result === "pending") {
-				setNotice("Razorpay hasn’t confirmed a captured payment for this purchase yet.");
-			} else {
-				notify("error", "This payment couldn’t be verified.");
+			const pending = data.checkoutReady ? data.history.filter((row) => !row.paidAt) : [];
+			const results = await Promise.allSettled(
+				pending.map((row) => checkSubscriptionPurchase({ data: { purchaseId: row.id } })),
+			);
+			await refetch({ throwOnError: true });
+			if (results.some((result) => result.status === "rejected" || result.value === "unavailable")) {
+				notify("error", "Some payments couldn’t be verified. Try refreshing again later.");
+			} else if (results.some((result) => result.status === "fulfilled" && result.value === "paid")) {
+				notify("success", "Payment confirmed. Wallet balance updated.");
 			}
 		} catch {
-			notify("error", "Could not check this payment. Try again.");
+			notify("error", "Could not refresh purchase history.");
 		} finally {
-			setChecking((current) => ({ ...current, [purchaseId]: false }));
+			setRefreshing(false);
 		}
 	}
 
@@ -170,19 +191,11 @@ function TechnicianSubscriptions() {
 					: null,
 			}}
 			coinBalance={data?.balance}
-			pageTitle="Coin Packages"
-			pageDescription="Buy one-time coin packages and view your purchase history."
 		>
 			{data ? (
-				<div className="space-y-6">
+				<div className="mx-auto max-w-5xl space-y-7">
 					<Toast message={toast} onDismiss={dismissToast} />
-					<PackageStats
-						stats={[
-							{ label: "Wallet balance", value: `${data.balance} coins` },
-							{ label: "Available plans", value: data.plans.length },
-							{ label: "Successful purchases", value: data.paid },
-						]}
-					/>
+					<PackageStats plans={data.plans.length} paid={data.paid} total={data.total} />
 					{!data.checkoutReady && (
 						<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
 							{data.checkoutUnavailableReason === "test-mode-only"
@@ -195,42 +208,25 @@ function TechnicianSubscriptions() {
 							{notice}
 						</output>
 					)}
-					<section aria-labelledby="available-plans" className="space-y-3">
-						<h2 id="available-plans" className="text-lg font-semibold">
-							Available Subscription Plans
-						</h2>
+					<section aria-labelledby="available-plans" className="space-y-6">
+						<div>
+							<h1 id="available-plans" className="flex items-center gap-2.5 text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">
+								<Package aria-hidden="true" className="size-6 shrink-0 text-brand-500" />
+								Available Subscription Plans
+							</h1>
+							<p className="mt-2 text-sm text-slate-600">Choose a one-time coin top-up that fits your workload.</p>
+						</div>
 						{data.plans.length ? (
-							<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							<div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
 								{data.plans.map((plan, index) => (
-									<article
-										className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+									<PackageCard
 										key={plan.id}
-									>
-										<h3
-											className={`${planColors[index % planColors.length]} break-words px-5 py-4 font-semibold text-white`}
-										>
-											{plan.name}
-										</h3>
-										<div className="flex flex-1 flex-col gap-3 p-5">
-											<p className="text-2xl font-bold">
-												{formatPrice(plan.pricePaise)}
-											</p>
-											<p className="font-medium text-amber-800">
-												{plan.coins} coins
-											</p>
-											<p className="flex-1 whitespace-pre-line break-words text-sm text-slate-600">
-												{plan.description || "One-time wallet top-up."}
-											</p>
-											<Button
-												fullWidth
-												disabled={!data.checkoutReady || !!busy}
-												isLoading={busy === plan.id}
-												onClick={() => void buy(plan.id)}
-											>
-												Buy now
-											</Button>
-										</div>
-									</article>
+										plan={plan}
+										index={index}
+										disabled={!data.checkoutReady}
+										isLoading={busyPlan === plan.id}
+										onBuy={() => void buy(plan.id)}
+									/>
 								))}
 							</div>
 						) : (
@@ -251,12 +247,7 @@ function TechnicianSubscriptions() {
 								variant="outline"
 								size="sm"
 								isLoading={refreshing}
-								onClick={() => {
-									setRefreshing(true);
-									void refetch({ throwOnError: true })
-										.catch(() => notify("error", "Could not refresh purchase history."))
-										.finally(() => setRefreshing(false));
-								}}
+								onClick={() => void refreshHistory()}
 							>
 								Refresh status
 							</Button>
@@ -290,17 +281,6 @@ function TechnicianSubscriptions() {
 												{purchaseDate.format(row.paidAt ?? row.createdAt)}
 											</p>
 										</div>
-										{!row.paidAt && data.checkoutReady && (
-											<Button
-												variant="outline"
-												size="sm"
-												isLoading={!!checking[row.id]}
-												aria-label={`Check payment for ${row.name}`}
-												onClick={() => void checkPayment(row.id)}
-											>
-												Check payment
-											</Button>
-										)}
 									</li>
 								))}
 							</ul>

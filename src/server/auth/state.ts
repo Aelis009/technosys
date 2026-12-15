@@ -6,7 +6,7 @@ import type { AuthenticatedUser, SessionState } from "./session.ts";
 
 type SessionTechnicianStatus = Pick<
 	typeof technicianProfiles.$inferSelect,
-	"verificationStatus" | "activeStatus" | "verificationReason" | "suspensionReason"
+	"verificationStatus" | "activeStatus" | "verificationReason" | "suspensionReason" | "createdAt"
 >;
 type TechnicianEntryProfile = SessionTechnicianStatus & {
 	id: string;
@@ -73,6 +73,7 @@ export const getAuthState = createServerFn({ method: "GET" }).handler(
 					db
 						.select({
 							id: technicianProfiles.id,
+							createdAt: technicianProfiles.createdAt,
 							hasPhoto: sql<boolean>`${technicianProfiles.profileImagePublicId} is not null`,
 							verificationStatus: technicianProfiles.verificationStatus,
 							activeStatus: technicianProfiles.activeStatus,

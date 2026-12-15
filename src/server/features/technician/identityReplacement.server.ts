@@ -26,7 +26,7 @@ import {
 } from "./identityDocument.ts";
 import { requireRegistrationCloudinary } from "./registration.ts";
 import { readBoundedRequestBody } from "./registrationRequest.ts";
-import { requireTechnicianWritable } from "../../auth/guards.ts";
+import { requireTechnicianWritable, writableTechnicianProfile } from "../../auth/guards.ts";
 
 async function cleanupCandidate(ownerId: string, publicId: string) {
   if (!/^technosys\/technician-documents\/[a-z0-9-]+$/i.test(publicId)) return;
@@ -115,25 +115,17 @@ export async function handleIdentityReplacement(request: Request) {
           .for("update");
         if (!owner) throw new AuthorizationError();
         const [current] = await tx
-          .select({
-            id: technicianProfiles.id,
-            activeStatus: technicianProfiles.activeStatus,
-            archivedAt: technicianProfiles.archivedAt,
-          })
+          .select({ id: technicianProfiles.id })
           .from(technicianProfiles)
           .where(
             and(
               eq(technicianProfiles.id, profile.id),
               eq(technicianProfiles.userId, user.id),
+              writableTechnicianProfile,
             ),
           )
           .for("update");
-        if (
-          !current ||
-          current.archivedAt ||
-          current.activeStatus === "suspended"
-        )
-          throw new AuthorizationError();
+        if (!current) throw new AuthorizationError();
         await tx
           .insert(changes)
           .values({

@@ -1,23 +1,13 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { TechnicianLayout } from "#/components/layout/TechnicianLayout";
 import { AvailabilityScheduleEditor } from "#/features/technician/AvailabilityScheduleEditor";
-import { getRouteEntry } from "#/server/auth/state";
+import { TechnicianStatus } from "#/features/technician/TechnicianStatus";
+import { technicianWorkspaceAccess } from "#/features/technician/workspace-access";
 import { getOwnAvailabilitySchedule } from "#/server/features/technician/availabilitySchedule";
 
 export const Route = createFileRoute("/technician/availability")({
-	beforeLoad: ({ context }) => {
-		const entry = getRouteEntry(context.auth);
-		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
-		if (
-			entry.status === "authenticated" &&
-			entry.user.roles.includes("technician") &&
-			!entry.eligible
-		) {
-			throw redirect({ to: "/technician/status" });
-		}
-		return { entry };
-	},
+	beforeLoad: technicianWorkspaceAccess,
 	loader: ({ context: { entry } }) =>
 		entry.status === "authenticated" &&
 		entry.user.roles.includes("technician") &&
@@ -28,8 +18,9 @@ export const Route = createFileRoute("/technician/availability")({
 });
 
 function TechnicianAvailability() {
-	const { entry } = Route.useRouteContext();
+	const { entry, pendingVerification } = Route.useRouteContext();
 	const initial = Route.useLoaderData();
+	if (pendingVerification) return <TechnicianStatus />;
 	if (
 		entry.status !== "authenticated" ||
 		!entry.user.roles.includes("technician") ||

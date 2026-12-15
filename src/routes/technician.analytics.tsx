@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { BarChart3, CalendarDays, CircleCheck, CircleX, Coins, IndianRupee, Star, TrendingUp, Wallet } from "lucide-react";
 import { useState } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
@@ -9,6 +9,8 @@ import { useToast } from "#/components/ui/useToast";
 import { AnalyticsChart, AnalyticsRefreshFeedback, AnalyticsSection, AnalyticsStat, AnalyticsToday, AnalyticsToolbar, formatAnalyticsMoney } from "#/features/analytics/AnalyticsDashboard";
 import { technicianAnalyticsQuery } from "#/features/analytics/technician-analytics-query";
 import { useLiveAccount } from "#/features/live/account-query";
+import { TechnicianStatus } from "#/features/technician/TechnicianStatus";
+import { technicianWorkspaceAccess } from "#/features/technician/workspace-access";
 import { accountScope } from "#/features/live/live-query";
 import { analyticsRangeInput, type AnalyticsRange } from "#/lib/analytics-range";
 import { formatIndiaDate, formatIndiaDateTime } from "#/lib/india-date";
@@ -21,13 +23,7 @@ export const Route = createFileRoute("/technician/analytics")({
 		return parsed.success ? parsed.data : {};
 	},
 	headers: () => ({ "Cache-Control": "private, no-store" }),
-	beforeLoad: ({ context }) => {
-		const entry = getRouteEntry(context.auth);
-		if (entry.status === "guest") throw redirect({ to: "/technician/login" });
-		if (entry.status === "authenticated" && entry.user.roles.includes("technician") && !entry.eligible) {
-			throw redirect({ to: "/technician/status" });
-		}
-	},
+	beforeLoad: technicianWorkspaceAccess,
 	loaderDeps: ({ search }) => search,
 	loader: async ({ context: { auth, queryClient }, deps }) => {
 		const scope = accountScope(auth);
@@ -47,12 +43,14 @@ const counts = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 const closedLabels = { completed: "Service completed", visit_only: "Visit only", cancelled: "Cancelled" };
 
 function TechnicianAnalyticsRoute() {
+	const { pendingVerification } = Route.useRouteContext();
 	const auth = useLiveAccount();
 	const scope = accountScope(auth);
 	const entry = getRouteEntry(auth);
 	const range = Route.useSearch();
 	const initial = Route.useLoaderData();
 	const navigate = Route.useNavigate();
+	if (pendingVerification) return <TechnicianStatus />;
 	if (entry.status === "unavailable") {
 		return <PublicLayout><p role="alert">Session unavailable. Please try again later.</p></PublicLayout>;
 	}

@@ -37,33 +37,49 @@ export function mapAddress(value: unknown, displayName = ""): AddressFields {
 	const state = first(addressFields.state, "state", "state_name", "province");
 	const normalize = (value: string) => value.trim().toLowerCase();
 	const stateIndex = state ? parts.map(normalize).lastIndexOf(normalize(state)) : -1;
-	const district = first(addressFields.city, "state_district", "district");
+	const district = first(addressFields.city, "state_district", "district", "county");
 	const localityBeforeState = parts[stateIndex - 1];
+	const administrative = /\b(?:district|county|taluk|taluka|tehsil|subdistrict|block)\b/i;
 
 	const postalLocality = district && localityBeforeState &&
 		normalize(district) === normalize(localityBeforeState) &&
-		!/\b(?:district|county|taluk|taluka|tehsil)\b/i.test(district)
+		!administrative.test(district)
 		? localityBeforeState : "";
-	const city = first(addressFields.city, "city", "city_name", "town", "town_name", "postal_town", "municipality", "municipality_name", "village", "village_name", "hamlet") || postalLocality;
+	const settlement = first(addressFields.city, "town", "town_name", "postal_town", "village", "village_name", "hamlet");
+	const municipality = first(addressFields.city, "municipality", "municipality_name");
+	const city = first(addressFields.city, "city", "city_name") || settlement
+		|| (administrative.test(municipality) ? "" : municipality) || postalLocality;
 	const postalCode = first(32, "postcode", "postal_code");
 	const labelPin = stateIndex >= 0 ? parts[stateIndex + 1] : "";
 	const pincode = /^[1-9]\d{5}$/.test(postalCode)
 		? postalCode
 		: /^[1-9]\d{5}$/.test(labelPin ?? "") ? labelPin : "";
-	const area = first(
+	const street = first(addressFields.street, "road", "pedestrian", "residential");
+	const neighbourhood = first(
 		addressFields.area,
 		"suburb",
 		"neighbourhood",
+		"neighborhood",
 		"city_block",
 		"quarter",
 		"city_district",
+		"locality",
+		"area",
+		"isolated_dwelling",
 		"village",
 		"hamlet",
 	);
+	// Town/rural matches often omit neighbourhood keys. Only use the relevant
+	// portion of the provider's label, before the known city/district and state.
+	const localityIndex = parts.findIndex((part, index) =>
+		index < stateIndex && [city, district].some((name) => name && normalize(name) === normalize(part)));
+	const locality = localityIndex > 0 ? parts.slice(0, localityIndex).reverse().find((part) =>
+		/\p{L}/u.test(part) && !administrative.test(part) && normalize(part) !== normalize(street)
+		&& !/\b(?:road|street|highway|lane|bypass)\b/i.test(part)) : "";
 	return {
 		houseNumber: first(addressFields.houseNumber, "house_number"),
-		street: first(addressFields.street, "road", "pedestrian", "residential"),
-		area: area.toLowerCase() === city.toLowerCase() ? "" : area,
+		street,
+		area: (neighbourhood || locality || settlement || "").slice(0, addressFields.area),
 		city,
 		state,
 		pincode,
