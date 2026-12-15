@@ -59,10 +59,17 @@ export const sendBookingRequest = createServerFn({ method: "POST" })
 		return sendCustomerBookingRequest(db, customerId, data);
 	});
 
-const checkoutRequest = z.strictObject({ requestId: z.guid().toLowerCase() });
+const ownedBookingRequest = z.strictObject({ requestId: z.guid().toLowerCase() });
+
+export const cancelCustomerBooking = createServerFn({ method: "POST" })
+	.middleware([csrfMiddleware]).validator(ownedBookingRequest).handler(async ({ data }) => {
+		const { db, customerId } = await customerContext();
+		const { cancelPaidBooking } = await import("./booking-cancellation.server.ts");
+		return cancelPaidBooking(db, customerId, data.requestId);
+	});
 
 export const startCustomerBookingCheckout = createServerFn({ method: "POST" })
-	.middleware([csrfMiddleware]).validator(checkoutRequest).handler(async ({ data }) => {
+	.middleware([csrfMiddleware]).validator(ownedBookingRequest).handler(async ({ data }) => {
 		const { db, customerId } = await customerContext();
 		const { bookingRazorpay } = await import("./booking-razorpay.server.ts");
 		const config = await bookingCheckoutConfig();
@@ -72,7 +79,7 @@ export const startCustomerBookingCheckout = createServerFn({ method: "POST" })
 	});
 
 export const verifyCustomerBookingCheckout = createServerFn({ method: "POST" })
-	.middleware([csrfMiddleware]).validator(checkoutProofInput.extend(checkoutRequest.shape)).handler(async ({ data }) => {
+	.middleware([csrfMiddleware]).validator(checkoutProofInput.extend(ownedBookingRequest.shape)).handler(async ({ data }) => {
 		const { db, customerId } = await customerContext();
 		const { bookingRazorpay } = await import("./booking-razorpay.server.ts");
 		const config = await bookingCheckoutConfig();
@@ -85,7 +92,7 @@ export const verifyCustomerBookingCheckout = createServerFn({ method: "POST" })
 	});
 
 export const checkCustomerBookingPayment = createServerFn({ method: "POST" })
-	.middleware([csrfMiddleware]).validator(checkoutRequest).handler(async ({ data }) => {
+	.middleware([csrfMiddleware]).validator(ownedBookingRequest).handler(async ({ data }) => {
 		const { db, customerId } = await customerContext();
 		const config = await bookingCheckoutConfig();
 		if (!config) return "unknown" as const;

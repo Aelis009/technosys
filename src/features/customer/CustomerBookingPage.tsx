@@ -8,7 +8,7 @@ import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { BookingContactActions } from "#/features/bookings/BookingContactActions";
 import { formatBookingAddress } from "#/features/bookings/booking-address";
-import { BookingComplaintDialog, BookingReviewDialog, RescheduleBookingDialog } from "#/features/bookings/CustomerBookingDialogs";
+import { BookingComplaintDialog, BookingReviewDialog, CancelBookingDialog, RescheduleBookingDialog } from "#/features/bookings/CustomerBookingDialogs";
 import { RatingStars } from "#/features/bookings/RatingStars";
 import { customerBookingsQuery } from "#/features/bookings/booking-queries";
 import { useAccountScope } from "#/features/live/live-query";
@@ -63,7 +63,7 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 	row: RequestRow; now: number; checkoutEnabled: boolean; refresh: () => Promise<void>;
 	notify: ReturnType<typeof useToast>["notify"];
 }) {
-	const [dialog, setDialog] = useState<{ kind: "reschedule"; date: string; hour: number } | { kind: "review" | "complaint" }>();
+	const [dialog, setDialog] = useState<{ kind: "reschedule"; date: string; hour: number } | { kind: "review" | "complaint" | "cancel" }>();
 	const ended = searchEnded(row, now);
 	const searching = row.status === "searching" && !ended;
 	const paymentExpired = paymentWindowEnded(row, now);
@@ -72,6 +72,7 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 	const completed = row.status === "completed";
 	const visitOnly = row.status === "visit_only";
 	const cancelled = row.status === "cancelled";
+	const canCancel = confirmed && !row.arrivedAt && row.paymentStatus === "paid";
 	const inProgress = confirmed && Boolean(row.arrivedAt);
 	const progress = completed || visitOnly ? 3 : inProgress ? 2 : row.technician ? 1 : 0;
 	const technicianName = row.technician?.name?.trim() || "Technician";
@@ -138,8 +139,11 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 					<BookingContactActions requestId={row.id} name={technicianName} phone={row.technician.phone}
 						unread={row.unreadMessages} notify={notify} onRead={() => void refresh().catch(() => {})} />
 				)}
-				{confirmed && !row.arrivedAt && row.paymentStatus === "paid" && (
-					<Button size="sm" variant="outline" onClick={() => setDialog({ kind: "reschedule", date: row.date, hour: row.hour })}>Reschedule</Button>
+				{canCancel && (
+					<div className="flex flex-wrap gap-2">
+						<Button size="sm" variant="outline" onClick={() => setDialog({ kind: "reschedule", date: row.date, hour: row.hour })}>Reschedule</Button>
+						<Button size="sm" variant="controlDanger" onClick={() => setDialog({ kind: "cancel" })}>Cancel booking</Button>
+					</div>
 				)}
 				{(completed || visitOnly) && row.paymentStatus === "paid" && (
 					row.reviewRating ? <span className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
@@ -152,6 +156,10 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 						: <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "complaint" })}>Report an issue</Button>
 				)}
 			</div>
+			{dialog?.kind === "cancel" && (
+				<CancelBookingDialog requestId={row.id} serviceName={row.serviceName} charge={row.charge}
+					refresh={refresh} notify={notify} close={() => setDialog(undefined)} />
+			)}
 			{dialog?.kind === "reschedule" && confirmed && !row.arrivedAt && (
 				<RescheduleBookingDialog requestId={row.id} originalDate={dialog.date} originalHour={dialog.hour}
 					refresh={refresh} notify={notify} close={() => setDialog(undefined)} />
@@ -167,7 +175,15 @@ function BookingCard({ row, now, checkoutEnabled, refresh, notify }: {
 					{paymentNeedsReview ? "Checkout attempt is being checked." : "Razorpay booking payments are not enabled."}
 				</p>
 			)}
+			{paymentPending && checkoutEnabled && (
+				<p className="mt-2 text-sm text-slate-600">
+					If you cancel after payment is confirmed, the Service Charge won’t be refunded.
+				</p>
+			)}
 			{refundStatus && <p role="status" className="mt-2 text-sm font-medium text-slate-700">{refundStatus}</p>}
+			{cancelled && row.paymentStatus === "paid" && (
+				<p className="mt-2 text-sm text-slate-600">The Service Charge was not refunded.</p>
+			)}
 		</li>
 	);
 }

@@ -108,7 +108,7 @@ function BookingList({ initial, view, page }: { initial: Bookings | null; view: 
 				</div>
 			)}
 			{rows && rows.length > 0 && (
-				<ul aria-label={tabs[view]} className={`grid gap-4 ${view === "active" ? "" : "xl:grid-cols-2"}`}>
+				<ul aria-label={tabs[view]} className="grid grid-cols-1 gap-4">
 					{rows.map((row) => {
 						const name = row.name?.trim() || "Customer";
 						const fullAddress = formatBookingAddress(row.address);
@@ -165,7 +165,7 @@ function BookingList({ initial, view, page }: { initial: Bookings | null; view: 
 					})}
 				</ul>
 			)}
-			{data && data.total > bookingPageSize && (
+			{data && data.total > 0 && (
 				<div className="mt-5">
 					<Pagination label={`${tabs[view]} pagination`} page={data.page} totalItems={data.total}
 						pageSize={bookingPageSize} onPageChange={(next) => void navigate({ search: { view, page: next === 1 ? undefined : next } })} />

@@ -6,7 +6,9 @@ import { Modal } from "#/components/ui/Modal";
 import { publicBookingReviewsQuery, rescheduleHoursQuery } from "#/features/bookings/booking-queries";
 import { useAccountScope } from "#/features/live/live-query";
 import { getAvailabilityClock } from "#/features/technician/availabilitySchedule";
+import { paiseToRupees } from "#/lib/rupees";
 import { bookingSlotLabel } from "#/server/features/bookings/customer-requests-model";
+import { cancelCustomerBooking } from "#/server/features/bookings/customer-requests";
 import { complainAboutBooking, rescheduleBooking, reviewBooking } from "#/server/features/bookings/booking-visit";
 
 type DialogProps = {
@@ -16,6 +18,45 @@ type DialogProps = {
 	notify: (tone: "success" | "error", text: string) => void;
 };
 const fieldClass = "mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2";
+
+export function CancelBookingDialog({ requestId, serviceName, charge, close, refresh, notify }: DialogProps & {
+	serviceName: string;
+	charge: number;
+}) {
+	const [saving, setSaving] = useState(false);
+
+	async function cancel() {
+		if (saving) return;
+		setSaving(true);
+		try {
+			const result = await cancelCustomerBooking({ data: { requestId } });
+			if (result === "cancelled") {
+				notify("success", "Booking cancelled. The Service Charge was not refunded.");
+				close();
+			} else {
+				notify("error", "This booking can no longer be cancelled. Check its current status.");
+			}
+		} catch {
+			notify("error", "Couldn’t confirm the cancellation. Check your booking before trying again.");
+		} finally {
+			setSaving(false);
+			void refresh().catch(() => {});
+		}
+	}
+
+	return (
+		<Modal open title="Cancel booking?" description={serviceName} onClose={close} size="sm" disableClose={saving}>
+			<p className="text-sm text-slate-700">
+				If you cancel, the appointment will be released. Your Service Charge of{" "}
+				<strong>₹{paiseToRupees(charge)} will not be refunded.</strong>
+			</p>
+			<div className="mt-5 flex flex-wrap justify-end gap-2">
+				<Button variant="outline" onClick={close} disabled={saving}>Keep booking</Button>
+				<Button variant="danger" onClick={() => void cancel()} isLoading={saving}>Confirm cancellation</Button>
+			</div>
+		</Modal>
+	);
+}
 
 export function BookingComplaintDialog({ requestId, close, refresh, notify }: DialogProps) {
 	const [message, setMessage] = useState("");
