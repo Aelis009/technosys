@@ -5,6 +5,7 @@ docs
 dist-ssr
 *.local
 .env
+/deplyoe.env.txt
 .nitro
 .tanstack
 .wrangler
