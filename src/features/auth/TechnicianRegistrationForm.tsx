@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { type ComponentProps, type FormEvent, useState } from "react";
 import { Button, FormField, TextInput } from "#/components/ui";
+import { PasswordInput } from "#/components/ui/PasswordInput";
 import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import type {
@@ -67,6 +68,7 @@ type RegistrationAddress = Pick<
 function Field({
 	name,
 	label,
+	type,
 	...props
 }: { name: string; label: string } & Omit<
 	ComponentProps<typeof TextInput>,
@@ -74,7 +76,11 @@ function Field({
 >) {
 	return (
 		<FormField id={name} label={label} required={props.required}>
-			<TextInput id={name} name={name} {...props} />
+			{type === "password" ? (
+				<PasswordInput id={name} name={name} {...props} />
+			) : (
+				<TextInput id={name} name={name} type={type} {...props} />
+			)}
 		</FormField>
 	);
 }

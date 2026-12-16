@@ -5,6 +5,7 @@ import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Button } from "#/components/ui/Button";
 import { FormField, TextInput } from "#/components/ui/FormField";
 import { OtpInput } from "#/components/ui/OtpInput";
+import { PasswordInput } from "#/components/ui/PasswordInput";
 import { AuthPageCard } from "#/features/auth/AuthPageCard";
 import {
 	requestStaffPasswordReset,
@@ -163,10 +164,9 @@ function StaffPasswordReset() {
 							hint="Use at least 8 characters."
 							required
 						>
-							<TextInput
+							<PasswordInput
 								id="reset-password"
 								name="password"
-								type="password"
 								autoComplete="new-password"
 								minLength={8}
 								maxLength={128}
@@ -178,10 +178,9 @@ function StaffPasswordReset() {
 							label="Confirm password"
 							required
 						>
-							<TextInput
+							<PasswordInput
 								id="reset-confirmation"
 								name="confirmation"
-								type="password"
 								autoComplete="new-password"
 								minLength={8}
 								maxLength={128}

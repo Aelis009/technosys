@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { type FormEvent, useState } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Button, FormField, TextInput } from "#/components/ui";
+import { PasswordInput } from "#/components/ui/PasswordInput";
 import { AuthPageCard } from "#/features/auth/AuthPageCard";
 import { redirectSignedInUser } from "#/features/auth/redirectSignedInUser";
 import { getTechnicianHome } from "#/features/auth/staffHome";
@@ -61,9 +62,8 @@ function Login() {
 						/>
 					</FormField>
 					<FormField id="password" label="Password" required>
-						<TextInput
+						<PasswordInput
 							id="password"
-							type="password"
 							autoComplete="current-password"
 							required
 							value={password}
@@ -84,6 +84,15 @@ function Login() {
 						Login
 					</Button>
 				</form>
+				<p className="border-t border-slate-200 pt-4 text-center text-sm text-slate-600">
+					Don’t have an account?{" "}
+					<Link
+						to="/technician/register"
+						className="font-semibold text-brand-700 underline"
+					>
+						Register as a technician
+					</Link>
+				</p>
 			</AuthPageCard>
 		</PublicLayout>
 	);
