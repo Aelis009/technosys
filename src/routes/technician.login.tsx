@@ -4,12 +4,12 @@ import { type FormEvent, useState } from "react";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { Button, FormField, TextInput } from "#/components/ui";
 import { AuthPageCard } from "#/features/auth/AuthPageCard";
-import { redirectSignedInCustomer } from "#/features/auth/redirectSignedInCustomer";
+import { redirectSignedInUser } from "#/features/auth/redirectSignedInUser";
 import { getTechnicianHome } from "#/features/auth/staffHome";
 import { loginStaff } from "#/server/auth/staffLogin";
 
 export const Route = createFileRoute("/technician/login")({
-	beforeLoad: ({ context }) => redirectSignedInCustomer(context.auth),
+	beforeLoad: ({ context }) => redirectSignedInUser(context.auth),
 	component: Login,
 });
 

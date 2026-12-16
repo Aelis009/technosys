@@ -3,7 +3,7 @@ import { z } from "zod";
 import { PublicLayout } from "#/components/layout/PublicLayout";
 import { AuthPageCard } from "#/features/auth/AuthPageCard";
 import { CustomerLoginForm } from "#/features/auth/CustomerLoginForm";
-import { redirectSignedInCustomer } from "#/features/auth/redirectSignedInCustomer";
+import { redirectSignedInUser } from "#/features/auth/redirectSignedInUser";
 
 export const Route = createFileRoute("/customer/login")({
 	validateSearch: z.object({
@@ -11,7 +11,7 @@ export const Route = createFileRoute("/customer/login")({
 		service: z.guid().optional().catch(undefined),
 	}),
 	beforeLoad: ({ context, search }) =>
-		redirectSignedInCustomer(context.auth, search),
+		redirectSignedInUser(context.auth, search),
 	component: CustomerLogin,
 });
 

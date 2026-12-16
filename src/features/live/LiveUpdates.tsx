@@ -25,7 +25,7 @@ export function useLiveUpdates(topics: readonly LiveTopic[], refresh: () => unkn
 		async function revalidate() {
 			if (running) { queued = true; return; }
 			running = true;
-			try { await load(); } catch { /* The current view and its manual retry stay usable. */ }
+			try { await load(); } catch { }
 			finally {
 				running = false;
 				if (queued && active) {

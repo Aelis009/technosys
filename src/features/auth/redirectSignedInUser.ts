@@ -1,12 +1,16 @@
 import { redirect } from "@tanstack/react-router";
+import { getStaffHome } from "#/features/auth/staffHome";
 import type { AuthState } from "#/server/auth/state";
 
-export function redirectSignedInCustomer(
+export function redirectSignedInUser(
 	auth: AuthState,
 	booking?: { category?: string; service?: string },
 ) {
-	if (auth.status !== "authenticated" || !auth.user.roles.includes("customer"))
-		return;
+	if (auth.status !== "authenticated") return;
+
+	const staffHome = getStaffHome(auth.user.roles, auth.canAccessTechnicianDashboard);
+	if (staffHome) throw redirect({ to: staffHome, replace: true });
+	if (!auth.user.roles.includes("customer")) return;
 
 	if (auth.needsCustomerProfile) {
 		throw redirect({ to: "/customer/profile", replace: true });
