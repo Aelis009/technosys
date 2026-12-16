@@ -6,6 +6,8 @@ import {
 	bookingInvoices as invoices, bookingPayments as payments, bookingReservations as reservations, bookingVerificationCodes as codes,
 	customerBookingRequests as requests, users,
 } from "../../../db/schema.ts";
+import type { EmailOptions } from "../../email.server.ts";
+import { brandedEmail } from "../../email-templates.ts";
 import { bookingSlotLabel } from "./customer-requests-model.ts";
 import { verifiedBooking } from "./paid-booking.server.ts";
 import {
@@ -15,7 +17,7 @@ import {
 
 type Database = Omit<typeof db, "$client">;
 type Reader = Pick<Database, "select">;
-type Mailer = (to: string, subject: string, text: string) => Promise<void>;
+type Mailer = (to: string, subject: string, text: string, options?: EmailOptions) => Promise<void>;
 const maxAttempts = 5;
 const earlyArrivalMinutes = 30;
 
@@ -77,14 +79,22 @@ export async function sendVisitCode(
 		return { status: "issue" as const, email: booking.email, service: booking.service, date: booking.date, hour: booking.hour };
 	});
 	if (issue.status !== "issue") return issue;
-	const purpose = input.stage === "arrival" ? "arrival" : outcome === "visit_only" ? "visit-only completion" : "completion";
+	const message = {
+		arrival: { title: "Your technician’s arrival code", intro: "Use this code to confirm your technician has arrived.", note: "Share it only with your assigned technician after they arrive.", tone: "blue" },
+		completed: { title: "Confirm your service is complete", intro: "Use this code to close your booking as Service completed.", note: "Share it only with your assigned technician when you agree the work is complete.", tone: "green" },
+		visit_only: { title: "Confirm a Visit only outcome", intro: "Use this code to close your booking as Visit only.", note: "Share it only with your assigned technician if you agree the visit ended without the service being completed.", tone: "violet" },
+	} as const;
+	const copy = message[outcome ?? "arrival"];
+	const { text, html } = brandedEmail({
+		...copy, label: "Booking verification",
+		code: { value: code, minutes: visitCodeMinutes },
+		details: [
+			{ label: "Service", value: issue.service },
+			{ label: "Scheduled visit", value: `${issue.date} · ${bookingSlotLabel(issue.hour)} IST` },
+		],
+	});
 	try {
-		await send(issue.email, `Technosys booking ${purpose} code`,
-			`Your ${purpose} code is ${code}. It expires in ${visitCodeMinutes} minutes.\n\n` +
-			`${issue.service} · ${issue.date} · ${bookingSlotLabel(issue.hour)} IST\n\n` +
-			(input.stage === "arrival" ? "Share it only with your assigned technician after they arrive." :
-				outcome === "visit_only" ? "Share it only if you agree to close this appointment as Visit only." :
-					"Share it only if you agree the work is complete."));
+		await send(issue.email, `Technosys · ${copy.title}`, text, { html });
 		const [sent] = await database.update(codes).set({ sentAt: clock() })
 			.where(and(eq(codes.requestId, input.requestId), eq(codes.stage, input.stage), eq(codes.issueId, issueId)))
 			.returning({ requestId: codes.requestId });

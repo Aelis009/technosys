@@ -31,7 +31,7 @@ export const verifyBookingVisitCode = createServerFn({ method: "POST" })
 		const { verifyVisitCode } = await import("./booking-visit.server.ts");
 		const result = await verifyVisitCode(db, technician.technicianProfileId, data, getServerEnv().OTP_SECRET);
 		if (result === "verified" && data.stage === "completion" && data.outcome === "completed") {
-			void import("./booking-invoices.server.ts")
+			await import("./booking-invoices.server.ts")
 				.then(({ deliverBookingInvoice }) => deliverBookingInvoice(db, data.requestId))
 				.catch(() => console.error("Booking invoice delivery could not start; it remains queued."));
 		}

@@ -2,6 +2,7 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { db as appDb } from "../../../db/index.ts";
 import { otpVerifications, users } from "../../../db/schema.ts";
+import { brandedEmail } from "../../email-templates.ts";
 import { serviceEmailSender } from "../../email.server.ts";
 
 type Database = Omit<typeof appDb, "$client">;
@@ -19,8 +20,16 @@ function equalHash(a: string, b: string) {
 
 export function invoiceEmailSender() {
 	const send = serviceEmailSender();
-	return (email: string, code: string) => send(email, "Technosys invoice email verification",
-		`Your Technosys email verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`);
+	return (email: string, code: string) => {
+		const { text, html } = brandedEmail({
+			label: "Account verification",
+			title: "Verify your invoice email",
+			intro: "Confirm this address to receive booking verification codes and invoices.",
+			code: { value: code, minutes: expiryMs / 60_000 },
+			note: "If you didn’t request this change, you can ignore this email.",
+		});
+		return send(email, "Technosys invoice email verification", text, { html });
+	};
 }
 
 export async function requestInvoiceEmailChallenge(database: Database, owner: string, email: string,

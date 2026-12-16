@@ -659,6 +659,18 @@ export const bookingInvoices = pgTable("booking_invoices", {
 	index("booking_invoices_due_idx").on(table.nextAttemptAt, table.number).where(sql`${table.sentAt} is null`),
 ]);
 
+export const technicianEmails = pgTable("technician_emails", {
+	technicianId: uuid("technician_id").notNull().references(() => technicianProfiles.id, { onDelete: "cascade" }),
+	kind: text("kind", { enum: ["welcome", "approved"] }).notNull(),
+	attempts: integer("attempts").notNull().default(0),
+	nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+	sentAt: timestamp("sent_at", { withTimezone: true, mode: "date" }),
+}, (table) => [
+	primaryKey({ columns: [table.technicianId, table.kind], name: "technician_emails_pk" }),
+	check("technician_emails_kind_check", sql`${table.kind} in ('welcome', 'approved')`),
+	index("technician_emails_due_idx").on(table.nextAttemptAt).where(sql`${table.sentAt} is null`),
+]);
+
 export const bookingVerificationCodes = pgTable("booking_verification_codes", {
 	requestId: uuid("request_id").notNull().references(() => customerBookingRequests.id, { onDelete: "restrict" }),
 	stage: text("stage", { enum: ["arrival", "completion"] }).notNull(),

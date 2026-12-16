@@ -214,12 +214,12 @@ export const reviewTechnicianRequest = createServerFn({ method: "POST" })
 	.handler(async ({ data }) => {
 		const reviewer = await requireAdmin();
 		const { db } = await import("../../../db/index.ts");
-		const { technicianProfiles: p, technicianDocuments: d } = await import(
+		const { technicianProfiles: p, technicianDocuments: d, technicianEmails } = await import(
 			"../../../db/schema.ts"
 		);
 		const now = new Date();
 		const reason = data.decision === "rejected" ? data.reason : null;
-		return db.transaction(async (tx) => {
+		const result = await db.transaction(async (tx) => {
 			const updated = await tx
 				.update(p)
 				.set({
@@ -251,6 +251,16 @@ export const reviewTechnicianRequest = createServerFn({ method: "POST" })
 					updatedAt: now,
 				})
 				.where(eq(d.technicianId, data.id));
+			if (data.decision === "approved") {
+				await tx.insert(technicianEmails).values({ technicianId: data.id, kind: "approved", nextAttemptAt: now })
+					.onConflictDoNothing();
+			}
 			return { success: true as const };
 		});
+		if (result.success && data.decision === "approved") {
+			await import("../technician/technician-email.server.ts")
+				.then(({ deliverTechnicianEmail }) => deliverTechnicianEmail(db, data.id, "approved"))
+				.catch(() => console.error("Technician approval email delivery could not start; it remains queued."));
+		}
+		return result;
 	});

@@ -32,7 +32,7 @@ export function useLiveUpdates(topics: readonly LiveTopic[], refresh: () => unkn
 					queued = false;
 					void revalidate();
 				}
-			}
+			}				
 		}
 		const unsubscribe = subscribe((changes) => {
 			if ((sync && (changes.has("sync") || changes.has("fallback"))) || topics.some((topic) => changes.has(topic))) {

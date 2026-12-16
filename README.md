@@ -81,6 +81,10 @@ The job checks bound orders even if the customer leaves checkout and retries ful
 
 The signed subscription webhook can settle an order if the browser closes before confirmation. Only a matching captured INR payment credits the wallet, at most once per order. An unfinished checkout stays unconfirmed and does not credit coins. Coin-package checkout does not issue subscription invoices or set up recurring billing.
 
+### Technician onboarding emails
+
+After applying the Drizzle migrations, new technicians receive a welcome email when their application is saved and a separate email when an admin approves it. Both use the existing SMTP settings. Set `APP_PUBLIC_URL` to the deployment URL to include links to the technician workspace. The existing `npm run bookings:reconcile` job also retries queued technician emails.
+
 ## Authentication Foundations
 
 Server-side authentication helpers are in `src/server/auth`. Passwords use scrypt hashes; sessions use random opaque tokens stored in the database only as SHA-256 hashes and are issued in `HttpOnly`, `SameSite=Lax` cookies (also `Secure` in production). Use `requireAuthenticatedUser` or `requireRole` inside protected server handlers, and apply `csrfMiddleware` to mutating server functions. Route visibility is not an authorization boundary.

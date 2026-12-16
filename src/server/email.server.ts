@@ -2,6 +2,7 @@ import { createTransport } from "nodemailer";
 import { getServerEnv } from "./env.ts";
 
 export type EmailOptions = {
+	html?: string;
 	attachments?: { filename: string; content: Buffer; contentType: string }[];
 	messageId?: string;
 };

@@ -18,6 +18,7 @@ import {
 	serviceCategories,
 	technicianBankDetails,
 	technicianDocuments,
+	technicianEmails,
 	technicianProfiles,
 	technicianServiceCategories,
 	userRoles,
@@ -40,6 +41,7 @@ import {
 	verifyMobileVerificationProof,
 } from "./mobileVerificationProof.ts";
 import { hasVerifiedPrivateUploads } from "./privateUploadReadiness.ts";
+import { deliverTechnicianEmail } from "./technician-email.server.ts";
 
 const indianMobileSchema = z
 	.string()
@@ -278,6 +280,7 @@ export async function registerTechnicianWithIdentityDocument(
 	// Upload only after the request and OTP have been validated. The returned
 	// identifiers are provider-owned; no client value is reused.
 	const uploadedIds: string[] = [];
+	let registeredTechnicianId: string;
 	try {
 		const uploadedDocument = await dependencies.upload({ config, ...document });
 		uploadedIds.push(uploadedDocument.publicId);
@@ -285,7 +288,7 @@ export async function registerTechnicianWithIdentityDocument(
 			? await dependencies.uploadPhoto({ config, ...profilePhoto })
 			: undefined;
 		if (uploadedPhoto) uploadedIds.push(uploadedPhoto.publicId);
-		await db.transaction(async (tx) => {
+		registeredTechnicianId = await db.transaction(async (tx) => {
 			const [category] = await tx
 				.select({ id: serviceCategories.id })
 				.from(serviceCategories)
@@ -399,6 +402,8 @@ export async function registerTechnicianWithIdentityDocument(
 					"MOBILE_VERIFICATION_USED",
 					"Please verify your mobile number again.",
 				);
+			await tx.insert(technicianEmails).values({ technicianId, kind: "welcome", nextAttemptAt: new Date() });
+			return technicianId;
 		});
 	} catch (error) {
 		const cleanup = await Promise.allSettled(
@@ -453,5 +458,7 @@ export async function registerTechnicianWithIdentityDocument(
 		);
 	}
 
+	await deliverTechnicianEmail(db, registeredTechnicianId, "welcome")
+		.catch(() => console.error("Technician welcome email delivery could not start; it remains queued."));
 	return { success: true };
 }

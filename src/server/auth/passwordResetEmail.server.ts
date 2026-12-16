@@ -1,4 +1,5 @@
 import { createTransport } from "nodemailer";
+import { brandedEmail } from "../email-templates.ts";
 import { getServerEnv } from "../env.ts";
 import {
 	type ResetTrace,
@@ -47,11 +48,18 @@ export function createResetEmailSender(trace: ResetTrace) {
 
 	return async (to: string, code: string) => {
 		trace.event("smtp.send_started");
+		const body = brandedEmail({
+			label: "Account security",
+			title: "Reset your password",
+			intro: "Enter this code on the Technosys password reset page to continue.",
+			code: { value: code, minutes: 10 },
+			note: "If you didn’t request a password reset, you can ignore this email.",
+		});
 		const result = await transport.sendMail({
 			from,
 			to,
 			subject: "Technosys password reset code",
-			text: `Your Technosys password reset code is ${code}. It expires in 10 minutes. If you did not request a password reset, ignore this email.`,
+			...body,
 		});
 		if (!result.accepted.length) throw new Error("No SMTP recipient accepted.");
 		trace.event("smtp.relay_accepted", {

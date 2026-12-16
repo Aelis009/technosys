@@ -26,6 +26,7 @@ export const serverEnvSchema = z.object({
 	SMTP_USER: z.string().optional(),
 	SMTP_PASS: z.string().optional(),
 	EMAIL_FROM: z.string().optional(),
+	APP_PUBLIC_URL: z.httpUrl().or(z.literal("")).optional(),
 	INVOICE_BUSINESS_NAME: z.string().optional(),
 	INVOICE_BUSINESS_ADDRESS: z.string().optional(),
 	INVOICE_SUPPORT_EMAIL: z.string().optional(),

@@ -2,6 +2,7 @@ import { and, asc, eq, isNull, lt, lte, sql } from "drizzle-orm";
 import type { db } from "../../../db/index.ts";
 import { bookingInvoices as invoices } from "../../../db/schema.ts";
 import { serviceEmailSender } from "../../email.server.ts";
+import { brandedEmail } from "../../email-templates.ts";
 import { getServerEnv } from "../../env.ts";
 import { createBookingInvoicePdf } from "./booking-invoice-pdf.server.ts";
 
@@ -24,11 +25,25 @@ async function sendBookingInvoice(invoice: Invoice) {
 		email: env.INVOICE_SUPPORT_EMAIL?.trim(),
 		phone: env.INVOICE_SUPPORT_PHONE?.trim(),
 	});
+	const amount = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(invoice.amountPaise / 100);
+	const { text, html } = brandedEmail({
+		label: "Service completed",
+		title: "Your service invoice is ready",
+		intro: "Thank you for booking with Technosys. Your service is complete, and your PDF invoice is attached.",
+		tone: "green",
+		details: [
+			{ label: "Invoice number", value: number },
+			{ label: "Service", value: invoice.serviceName },
+			{ label: "Service Charge paid (Test Mode)", value: amount },
+		],
+		note: "Keep the attached PDF for your records. This invoice covers the Service Charge paid through Technosys.",
+	});
 	await serviceEmailSender()(
 		invoice.recipientEmail,
 		`Technosys invoice ${number}`,
-		`Your ${invoice.serviceName} booking is complete. The attached PDF is your invoice for the Service Charge paid through Technosys.\n\nThank you for booking with Technosys.`,
+		text,
 		{
+			html,
 			messageId: `<booking-invoice.${invoice.requestId}@technosys.local>`,
 			attachments: [{ filename: `${number}.pdf`, content, contentType: "application/pdf" }],
 		},

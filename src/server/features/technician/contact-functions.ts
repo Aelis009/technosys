@@ -6,18 +6,19 @@ async function delivery(kind: "email" | "mobile", capture?: (code: string) => vo
 	const { getServerEnv } = await import("../../env.ts");
 	const env = getServerEnv();
 	if (kind === "email") {
-		const { createTransport } = await import("nodemailer");
-		const port = Number(env.SMTP_PORT ?? "587");
-		if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS || !env.EMAIL_FROM || !Number.isInteger(port) || port < 1 || port > 65535)
-			throw new Error("Email verification is unavailable.");
-		const transport = createTransport({ host: env.SMTP_HOST, port, secure: port === 465, requireTLS: port !== 465,
-			auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }, dnsTimeout: 4000, connectionTimeout: 4000,
-			greetingTimeout: 4000, socketTimeout: 4000, disableFileAccess: true, disableUrlAccess: true });
+		const { serviceEmailSender } = await import("../../email.server.ts");
+		const { brandedEmail } = await import("../../email-templates.ts");
+		const send = serviceEmailSender();
 		return {
 			send: async (target: string, code: string) => {
-				const result = await transport.sendMail({ from: env.EMAIL_FROM, to: target, subject: "Technosys email change verification",
-					text: `Your email change code is ${code}. It expires in 5 minutes. If you did not request this, ignore this email.` });
-				if (!result.accepted.length) throw new Error("Delivery failed");
+				const { text, html } = brandedEmail({
+					label: "Account security",
+					title: "Confirm your new email address",
+					intro: "Enter this code in Technosys to finish changing your email address.",
+					code: { value: code, minutes: 5 },
+					note: "If you didn’t request an email change, you can ignore this email.",
+				});
+				await send(target, "Technosys email change verification", text, { html });
 				return null;
 			},
 			check: async () => false,
