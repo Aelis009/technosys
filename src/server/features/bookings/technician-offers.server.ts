@@ -5,6 +5,7 @@ import {
 	technicianAvailabilitySlots as slots, technicianBookingOffers as offers, technicianProfiles as technicians,
 } from "../../../db/schema.ts";
 import { canAddAvailabilityHour, getAvailabilityClock } from "#/features/technician/availabilitySchedule";
+import { notifyBookingAccepted } from "../../booking-notifications.server.ts";
 import { bookingPaymentWindowMs } from "./customer-requests-model.ts";
 import { availableTechnicians } from "./customer-requests.server.ts";
 import { liveReservation, reservationBalances, unreservedSlot } from "./reservations.server.ts";
@@ -45,10 +46,10 @@ export async function readTechnicianBookingOffers(database: Database, owner: Own
 export async function actOnTechnicianBookingOffer(
 	database: Database, owner: Owner, requestId: string, action: Action, now = () => new Date(),
 ): Promise<Outcome> {
-	return database.transaction(async (tx) => {
+	const outcome = await database.transaction<Outcome | { customerId: string }>(async (tx) => {
 		// All responses lock the request before touching offers or reservations.
 		const [request] = await tx.select({
-			id: requests.id, status: requests.status, expiresAt: requests.expiresAt,
+			id: requests.id, customerId: requests.customerId, status: requests.status, expiresAt: requests.expiresAt,
 			declinedAt: offers.declinedAt, categoryId: services.categoryId,
 			subcategoryId: requests.subcategoryId, address: requests.addressSnapshot,
 			date: requests.slotDate, hour: requests.slotHour, coins: requests.coinsRequired,
@@ -110,6 +111,9 @@ export async function actOnTechnicianBookingOffer(
 		}).onConflictDoNothing().returning({ id: reservations.requestId });
 		if (!reserved) return "unavailable";
 		await tx.update(requests).set({ status: "accepted" }).where(eq(requests.id, request.id));
-		return "accepted";
+		return { customerId: request.customerId };
 	});
+	if (typeof outcome === "string") return outcome;
+	notifyBookingAccepted(outcome.customerId);
+	return "accepted";
 }

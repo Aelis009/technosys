@@ -5,7 +5,7 @@ import { Toast } from "#/components/ui/Toast";
 import { useToast } from "#/components/ui/useToast";
 import { isLiveTopic, type LiveTopic } from "#/lib/live-topics";
 import { getSessionStatus, type AuthState } from "#/server/auth/state";
-import { connectLiveEvents } from "./event-stream";
+import { connectLiveEvents, usesBookingWebSockets } from "./event-stream";
 import { accountScope, refreshLiveQueries } from "./live-query";
 
 type Signal = LiveTopic | "sync" | "fallback";
@@ -80,6 +80,10 @@ export function LiveUpdates({ children }: { children: ReactNode }) {
 		const auth = state.matches[0]?.context.auth as AuthState | undefined;
 		return auth ? accountScope(auth) : null;
 	} });
+	const isCustomer = useRouterState({ select: (state) => {
+		const auth = state.matches[0]?.context.auth as AuthState | undefined;
+		return auth?.status === "authenticated" && auth.user.roles.includes("customer");
+	} });
 	const listeners = useRef(new Set<Handler>());
 	const subscribe = useCallback<Subscribe>((handler) => {
 		listeners.current.add(handler);
@@ -107,15 +111,17 @@ export function LiveUpdates({ children }: { children: ReactNode }) {
 			}, 75);
 		}
 		const disconnect = connectLiveEvents({
+			isCustomer,
 			ready: () => { connected = true; queue("sync"); },
 			update: queue,
 			disconnected: () => { connected = false; },
 		});
 		const fallback = window.setInterval(() => {
-			if (!connected && document.visibilityState !== "hidden") queue("fallback");
+			// The lab socket only publishes acceptance. Other changes still need polling.
+			if ((!connected || usesBookingWebSockets) && document.visibilityState !== "hidden") queue("fallback");
 		}, 3000);
 		function onVisible() {
-			if (document.visibilityState === "visible") queue(connected ? "session" : "fallback");
+			if (document.visibilityState === "visible") queue(connected && !usesBookingWebSockets ? "session" : "fallback");
 		}
 		document.addEventListener("visibilitychange", onVisible);
 		return () => {
@@ -124,7 +130,7 @@ export function LiveUpdates({ children }: { children: ReactNode }) {
 			if (scheduled !== undefined) window.clearTimeout(scheduled);
 			document.removeEventListener("visibilitychange", onVisible);
 		};
-	}, [queryClient, session]);
+	}, [queryClient, session, isCustomer]);
 
 	return (
 		<LiveUpdatesContext.Provider value={subscribe}>

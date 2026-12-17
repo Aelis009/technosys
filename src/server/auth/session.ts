@@ -122,12 +122,15 @@ export async function createSession(
 	});
 }
 
-export async function readSession(): Promise<SessionState> {
-	const token = getCookie(sessionCookieName);
+export function readSession(): Promise<SessionState> {
+	return readSessionToken(getCookie(sessionCookieName), clearSessionCookie);
+}
+
+export async function readSessionToken(token: string | undefined, clearCookie = () => {}): Promise<SessionState> {
 	if (!token) return { status: "guest" };
 
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
-		clearSessionCookie();
+		clearCookie();
 		return { status: "guest" };
 	}
 
@@ -167,7 +170,7 @@ export async function readSession(): Promise<SessionState> {
 		return { status: "guest", replacedAccount: user.accountType };
 	}
 	if (!user || user.revokedAt) {
-		clearSessionCookie();
+		clearCookie();
 		return { status: "guest" };
 	}
 
@@ -176,7 +179,7 @@ export async function readSession(): Promise<SessionState> {
 			.update(sessions)
 			.set({ revokedAt: now })
 			.where(and(eq(sessions.id, user.sessionId), isNull(sessions.revokedAt)));
-		clearSessionCookie();
+		clearCookie();
 		return { status: "guest" };
 	}
 

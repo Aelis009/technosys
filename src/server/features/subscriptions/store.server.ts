@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, getTableColumns, gt, ilike, isNull, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { z } from "zod";
 import { db } from "../../../db/index.ts";
 import {
@@ -24,7 +25,7 @@ import {
 const priceRank = sql`row_number() over (
 	partition by ${packages.isActive} order by ${packages.pricePaise}, ${packages.id}
 )`;
-const catalog = db.select({
+const catalog = new QueryBuilder().select({
 	...getTableColumns(packages),
 	planIndex: sql<number>`(${priceRank} - 1)::int`.as("plan_index"),
 	highlight: sql<PackageHighlight | null>`case

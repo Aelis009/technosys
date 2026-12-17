@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "technosys-lab",
+  "compatibility_date": "2026-12-17",
+  "main": "./src/cloudflare-worker.ts",
+  "durable_objects": {
+    "bindings": [{ "name": "BOOKING_SOCKETS", "class_name": "BookingSockets" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BookingSockets"] }],
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": false
+    }
+  }
+}
